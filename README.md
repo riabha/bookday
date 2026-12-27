@@ -14,6 +14,10 @@ BookDay is a KOReader add-on in the design stage. It is not ready to install yet
 
 The entries in these pictures are samples.
 
+## Installing
+
+[Step-by-step guide](docs/INSTALL.md), from an ordinary Kindle to KOReader. The BookDay step will be added with version 1.
+
 ## Planned for version 1
 
 - Home, Books and Today pages
