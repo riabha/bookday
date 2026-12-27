@@ -102,10 +102,20 @@ local function context()
         c.update_note = State.update.is_new and (State.update.notes or "Ready to install") or "You have the latest version"
         c.update_word = State.update.is_new and "Install " .. State.update.version or "Check"
     end
+    c.report = readFile(STORE .. "/report.txt")
     c.has_previous = Updater.hasPrevious(STORE)
     local ok, bat = pcall(function() return Device:getPowerDevice():getCapacity() end)
     c.battery = ok and bat or nil
     return c
+end
+
+-- A short record of what happened, shown under Settings, General, Problem report.
+local function note(text)
+    local lines = {}
+    for l in (readFile(STORE .. "/report.txt") or ""):gmatch("[^\n]+") do lines[#lines + 1] = l end
+    lines[#lines + 1] = os.date("!%H:%M:%S ", utc() + (get("zone") or 0) * 3600) .. tostring(text):gsub("%s+", " ")
+    local h = io.open(STORE .. "/report.txt", "w")
+    if h then h:write(table.concat(lines, "\n", math.max(1, #lines - 23)) .. "\n"); h:close() end
 end
 
 local function say(text, time) UIManager:show(InfoMessage:new{ text = text, timeout = time }) end
@@ -130,7 +140,7 @@ function View:paintTo(bb, x, y)
         local p = Paint.new(self.canvas, w, h)
         local ok, zones = pcall(Pages[self.page], p, c)
         if not ok then
-            logger.err("BookDay:", zones)
+            logger.err("BookDay:", zones); note("page " .. self.page .. ": " .. tostring(zones))
             p:rect(0, 0, 1072, p.H, 255)
             p:wrap("This page had a problem. Tap to open the KOReader files.", 64, 400, 900, { size = 48 })
             zones = { { x = 0, y = 0, w = 1072, h = p.H, go = "files" } }
@@ -181,13 +191,27 @@ function View:onSwipe(_, ges)
     return true
 end
 
+-- Closes KOReader. BookDay's own page has to go first, or KOReader stays half open.
+function View:leave()
+    note("closing KOReader")
+    UIManager:close(self)
+    UIManager:nextTick(function()
+        UIManager:broadcastEvent(Event:new("Exit"))
+        UIManager:scheduleIn(3, function() UIManager:quit() end) -- in case another window is still open
+    end)
+end
+
 function View:openBook(b)
+    note("tapped " .. b.title .. " (" .. b.ext .. ")")
     local opened = get("opened", {})
     opened[b.file] = utc(); put("opened", opened); State.books = nil
     if b.amazon and Device:isKindle() then
+        Library.report = (STORE:sub(1, 1) == "/" and "" or lfs.currentdir() .. "/") .. STORE .. "/report.txt"
         if Library.openInAmazon(b.file) then
             say("Opening in the Kindle viewer…")
-            UIManager:scheduleIn(0.5, function() UIManager:broadcastEvent(Event:new("Exit")) end)
+            UIManager:scheduleIn(0.5, function() self:leave() end)
+        else
+            say("The book could not be opened.")
         end
     elseif b.ext == "kfx" then
         say("This book opens in the Kindle viewer.")
@@ -322,7 +346,8 @@ function View:onTap(_, ges)
                 for n, w in ipairs(Pages.WAKE) do if w[1] == (get("wake") or 0) then i = n end end
                 put("wake", Pages.WAKE[i % #Pages.WAKE + 1][1]); self:redraw()
             elseif z.go == "files" then State.files = true; UIManager:close(self)
-            elseif z.go == "kindle" then UIManager:broadcastEvent(Event:new("Exit"))
+            elseif z.go == "kindle" then self:leave()
+            elseif z.go == "preview" then self:go("sleep")
             elseif z.go == "goback" then
                 if Updater.goBack(PLUGINS, STORE) then UIManager:askForRestart("The previous version is back. Restart KOReader to use it.") end
             else self:go(z.go) end
@@ -374,6 +399,7 @@ local function repaintSleep()
         Screen.bb:blitFrom(bb, 0, 0, 0, 0, w, h); bb:free()
         Screen:refreshFull(0, 0, w, h)
     end)
+    note(ok and "refreshed while asleep" or "refresh failed: " .. tostring(err))
     if not ok then logger.err("BookDay refresh:", err) end
 end
 wake.run = function()
@@ -395,10 +421,10 @@ local function patchSleep()
         if (get("saver") or (get("sleep") == false and "off")) == "off" or event or not self.ui then return end
         local ok, err = pcall(function()
             local bb = drawSleep()
-            bb:writePNG(STORE .. "/sleep.png"); bb:free()
+            self.screensaver_type, self.image_file, self.image = "cover", nil, bb -- KOReader frees it after use
         end)
-        if not ok then logger.err("BookDay sleep screen:", err); return end
-        self.screensaver_type, self.image_file, self.image = "random_image", STORE .. "/sleep.png", nil
+        if not ok then logger.err("BookDay sleep screen:", err); note("sleep screen: " .. tostring(err)); return end
+        note("sleep screen ready: " .. (get("saver") or "mountains"))
         self.screensaver_background, self.show_message, self.overlay_message = "white", false, nil
         wake.start()
     end
@@ -414,6 +440,12 @@ end
 
 function BookDay:addToMainMenu(items)
     items.bookday = { text = "BookDay", sorting_hint = "tools", callback = function() State.files = false; self:show() end }
+end
+
+function BookDay:onSuspend()
+    if Device.supportsScreensaver and not Device:supportsScreensaver() then
+        note("locked, but this Kindle has Amazon’s lock screen ads, so Amazon draws the lock screen")
+    end
 end
 
 function BookDay:onResume()

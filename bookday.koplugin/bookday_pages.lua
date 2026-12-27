@@ -219,6 +219,7 @@ function Pages.settings(p, c)
         row("Dashboard", "Stays on, best on a charger", name(s.dash), "pick_dash")
         row("Open the dashboard", "Tap the screen to leave it", "Open", "dash")
         row("Refresh while asleep", "Keeps clocks right, uses more battery", wake, "wake")
+        row("Try the screen saver", "See it without locking, tap to leave", "Show", "preview")
         row("Online time and weather", "Fetched by itself when Wi-Fi is on", nil, "online", s.online ~= false)
         row("Fetch now", c.weather_note, "Update", "refresh")
         row("Home picture", "Behind the clock on Home", (s.picture or "city"):gsub("^%l", string.upper), "picture")
@@ -234,6 +235,7 @@ function Pages.settings(p, c)
         row("Open with KOReader", "BookDay appears first", nil, "autostart", s.autostart ~= false)
         row("New version", c.update_note or "You have BookDay " .. c.version, c.update_word or "Check", "update")
         if c.has_previous then row("Previous version", "In case of a problem", "Go back", "goback") end
+        row("Problem report", "What BookDay did last", "Open", "report")
         row("KOReader files", "The plain file list", "Open", "files")
     end
     return nav(p, z, "Settings")
@@ -278,7 +280,19 @@ function Pages.sleep(p, c)
     if f.clock and (c.set.wake or 0) == 0 then
         p:rect(386, 6, 300, 38, 255, 19); p:text("Shown at " .. T.time(c), 536, 8, { size = 24, align = "center", grey = 60 })
     end
-    return {}
+    return { { x = 0, y = 0, w = 1072, h = p.H, go = "settings" } }
+end
+
+function Pages.report(p, c)
+    p:rect(0, 0, 1072, p.H, 255)
+    p:text("Problem report", 64, 44, { size = 72, bold = true })
+    p:text("BookDay " .. c.version .. ". Send a photo of this page if something goes wrong.", 64, 140, { size = 30, grey = 60, width = 944 })
+    local lines, y = {}, 206
+    for l in (c.report or "Nothing yet"):gmatch("[^\n]+") do lines[#lines + 1] = l end
+    for i = math.max(1, #lines - 15), #lines do
+        if y < 1240 then y = p:wrap(lines[i], 64, y, 944, { size = 27, height = 34, lines = 3 }) + 14 end
+    end
+    return nav(p, {}, "Settings")
 end
 
 return Pages

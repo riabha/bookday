@@ -102,15 +102,24 @@ function Library.openInAmazon(path)
     local h = io.open(sh, "w")
     if not h then return false end
     h:write([[#!/bin/sh
+# Started by BookDay. Opens one book in the Kindle's own viewer.
+L="]] .. (Library.report or "/tmp/bookday-report.txt") .. [["
+U="]] .. Library.uri(path) .. [["
+say() { echo "opener: $1" >> "$L"; }
+app() { lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null; }
 n=0
-while [ -e /var/tmp/koreader.sh ] || pidof reader.lua >/dev/null 2>&1; do
-    sleep 1; n=$((n + 1)); [ $n -gt 40 ] && exit 1
+while pidof reader.lua >/dev/null 2>&1; do
+    sleep 1; n=$((n + 1)); [ $n -gt 30 ] && { say "KOReader did not close"; exit 1; }
 done
-sleep 2
-for i in 1 2; do
-    lipc-set-prop com.lab126.appmgrd start "]] .. Library.uri(path) .. [["
-    sleep 6
-    case "$(lipc-get-prop com.lab126.appmgrd activeApp)" in *reader*) exit 0;; esac
+m=0
+while [ -e /var/tmp/koreader.sh ] && [ $m -lt 15 ]; do sleep 1; m=$((m + 1)); done
+say "KOReader closed after $n s, start script after $m s"
+sleep 4
+for i in 1 2 3; do
+    lipc-set-prop com.lab126.appmgrd start "$U"
+    sleep 8
+    A="$(app)"; say "try $i, now showing $A"
+    case "$A" in *reader*) exit 0;; esac
 done
 ]])
     h:close()
