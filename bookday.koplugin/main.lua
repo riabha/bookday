@@ -18,6 +18,7 @@ local Net = require("bookday_net")
 local Paint = require("bookday_paint")
 local Pages = require("bookday_pages")
 local Sky = require("bookday_sky")
+local Text = require("bookday_text")
 local Updater = require("bookday_updater")
 local Screen = Device.screen
 
@@ -72,12 +73,16 @@ end
 
 local function context()
     local t = localTime()
-    local c = { t = t, hour = t.hour + t.min / 60, version = VERSION, filter = State.filter, page = State.page,
-        set = { city = get("city"), asr = get("asr"), hijri_shift = get("hijri_shift"), sleep = get("sleep"), autostart = get("autostart") } }
+    local c = { t = t, hour = t.hour + t.min / 60, utc = utc(), version = VERSION, filter = State.filter, page = State.page, tab = State.tab or "Screens", set = {
+        city = get("city"), asr = get("asr"), hijri_shift = get("hijri_shift"), autostart = get("autostart"), prayer = get("prayer"), h24 = get("h24"),
+        fahrenheit = get("fahrenheit"), wake = get("wake"), online = get("online"), picture = get("picture") or "city",
+        saver = get("saver") or (get("sleep") == false and "off" or "mountains"), dash = get("dash") or "bigclock" } }
+    c.yday = os.date("!*t", os.time{ year = t.year, month = t.month, day = t.day, hour = 12 }).yday
     local lat, lon, zone = get("lat"), get("lon"), get("zone")
     if lat and lon and zone then
         local function pr(d) return Sky.prayers(d.year, d.month, d.day, lat, lon, zone, get("asr") or 2) end
-        c.prayers = pr(t)
+        c.sun = pr(t)
+        c.prayers = get("prayer") and c.sun or nil
         c.tomorrow = pr(os.date("!*t", utc() + (zone + 24) * 3600))
     end
     c.moon = Sky.moon(t.year, t.month, t.day, t.hour - (zone or 0))
@@ -88,9 +93,10 @@ local function context()
     local wt = get("weather_time")
     if wt and c.weather then
         local w = os.date("!*t", wt + (zone or 0) * 3600)
-        c.weather_note = "Last updated " .. Sky.clock(w.hour + w.min / 60)
+        c.weather_at = Text.clock(c, w.hour + w.min / 60)
+        c.weather_note = "Last fetched " .. c.weather_at .. ", from Open-Meteo"
     else
-        c.weather_note = "Not loaded yet"
+        c.weather_note = "Not fetched yet"
     end
     if State.update then
         c.update_note = State.update.is_new and (State.update.notes or "Ready to install") or "You have the latest version"
@@ -101,6 +107,8 @@ local function context()
     c.battery = ok and bat or nil
     return c
 end
+
+local function say(text, time) UIManager:show(InfoMessage:new{ text = text, timeout = time }) end
 
 local View = InputContainer:extend{ name = "bookday_view", page = "home", covers_fullscreen = true }
 
@@ -139,15 +147,16 @@ function View:redraw(full)
     UIManager:setDirty(self, full and "full" or "ui")
 end
 
-function View:go(page) self.page = page; self:redraw(true); self:tick() end
+function View:go(page) if page ~= self.page then State.page = 1 end self.page = page; self:redraw(true); self:tick() end
 
 -- Keeps the clock pages right.
 function View:tick()
     if self.ticker then UIManager:unschedule(self.ticker); self.ticker = nil end
-    if self.page == "home" or self.page == "clock" then
+    if self.page == "home" or self.page == "dash" then
         self.ticker = function()
             self.ticks = (self.ticks or 0) + 1
-            if self.page == "clock" and Device:isKindle() then os.execute("lipc-set-prop com.lab126.powerd -i touchScreenSaverTimeout 1 >/dev/null 2>&1") end
+            if self.page == "dash" and Device:isKindle() then os.execute("lipc-set-prop com.lab126.powerd -i touchScreenSaverTimeout 1 >/dev/null 2>&1") end
+            if self.ticks % 5 == 0 and self.auto then self.auto(60) end
             self:redraw(self.ticks % 15 == 0); self:tick()
         end
         UIManager:scheduleIn(61 - localTime().sec, self.ticker)
@@ -165,14 +174,12 @@ end
 function View:onClose() if self.page == "home" then return true end self:go("home"); return true end
 
 function View:onSwipe(_, ges)
-    if self.page == "books" then
+    if self.page == "books" or self.page:match("^pick_") then
         local d = ges.direction == "west" and 1 or ges.direction == "east" and -1 or 0
         if d ~= 0 then State.page = math.max(1, math.min(State.pages or 1, State.page + d)); self:redraw(true) end
     end
     return true
 end
-
-local function say(text, time) UIManager:show(InfoMessage:new{ text = text, timeout = time }) end
 
 function View:openBook(b)
     local opened = get("opened", {})
@@ -190,23 +197,41 @@ function View:openBook(b)
     end
 end
 
-function View:refresh(quiet)
+-- Gets the time and weather. Returns true, or nil and the reason.
+local function fetch()
+    local data, time = Net.weather(get("lat"), get("lon"))
+    if not data then return nil, time end
+    if time then put("clock_offset", time - os.time()) end
+    put("zone", (data.utc_offset_seconds or 0) / 3600)
+    local h = io.open(STORE .. "/weather.json", "w")
+    if h then h:write(JSON.encode(data)); h:close() end
+    put("weather_time", utc()); State.weather = data
+    return true
+end
+
+local function online()
+    local N = require("ui/network/manager")
+    return N:isWifiOn() and N:isConnected()
+end
+
+-- Only fetches by itself when allowed, connected, and the last answer is old enough.
+local function fetchIfOld(minutes)
+    if get("online") == false or not get("lat") or not online() then return false end
+    local at = get("weather_time")
+    if at and State.fetched and utc() - at < minutes * 60 and utc() >= at then return false end
+    local ok = fetch()
+    if ok then State.fetched = true end
+    return ok
+end
+
+function View:refresh()
     if not get("lat") then return self:chooseCity() end
     require("ui/network/manager"):runWhenOnline(function()
-        local note
-        if not quiet then note = InfoMessage:new{ text = "Loading the weather…" }; UIManager:show(note); UIManager:forceRePaint() end
-        local data, time = Net.weather(get("lat"), get("lon"))
-        if note then UIManager:close(note) end
-        if data then
-            if time then put("clock_offset", time - os.time()) end
-            put("zone", (data.utc_offset_seconds or 0) / 3600)
-            local h = io.open(STORE .. "/weather.json", "w")
-            if h then h:write(JSON.encode(data)); h:close() end
-            put("weather_time", utc()); State.weather = data
-            self:redraw(true)
-        elseif not quiet then
-            say("The weather could not be loaded.\n" .. tostring(time))
-        end
+        local note = InfoMessage:new{ text = "Getting the time and weather…" }
+        UIManager:show(note); UIManager:forceRePaint()
+        local ok, err = fetch()
+        UIManager:close(note)
+        if ok then State.fetched = true; self:redraw(true) else say("The weather could not be loaded.\n" .. tostring(err)) end
     end)
 end
 
@@ -259,6 +284,19 @@ function View:update()
     end)
 end
 
+-- Saves a chosen screen. A clock on a sleeping screen stands still, so offer to refresh it.
+function View:choose(z)
+    put(z.set, z.value); self:redraw()
+    if z.set == "saver" and z.face.clock and (get("wake") or 0) == 0 then
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local ask
+        local function button(text, minutes) return { { text = text, callback = function() put("wake", minutes); UIManager:close(ask); self:redraw() end } } end
+        ask = ButtonDialog:new{ title = "This screen shows a clock. While asleep, how often should the Kindle wake to correct it and fetch the weather?",
+            buttons = { button("Every 15 minutes (most battery)", 15), button("Every 30 minutes", 30), button("Every hour", 60), button("Never, let it stand still", 0) } }
+        UIManager:show(ask)
+    end
+end
+
 function View:onTap(_, ges)
     local s = Screen:getWidth() / 1072
     local x, y = ges.pos.x / s, ges.pos.y / s
@@ -270,9 +308,19 @@ function View:onTap(_, ges)
             elseif z.go == "city" then self:chooseCity()
             elseif z.go == "refresh" then self:refresh()
             elseif z.go == "update" then self:update()
+            elseif z.tab then State.tab = z.tab; self:redraw()
+            elseif z.set then self:choose(z)
             elseif z.go == "asr" then put("asr", get("asr") == 1 and 2 or 1); self:redraw()
             elseif z.go == "hijri" then local v = (get("hijri_shift") or 0) + 1; put("hijri_shift", v > 2 and -2 or v); self:redraw()
-            elseif z.go == "sleep" or z.go == "autostart" then put(z.go, get(z.go) == false); self:redraw()
+            elseif z.go == "fahrenheit" or z.go == "h24" or z.go == "prayer" then put(z.go, not get(z.go)); self:redraw()
+            elseif z.go == "online" or z.go == "autostart" then put(z.go, get(z.go) == false); self:redraw()
+            elseif z.go == "picture" then
+                local after = { city = "mountains", mountains = "river", river = "city" }
+                put("picture", after[get("picture") or "city"]); self:redraw()
+            elseif z.go == "wake" then
+                local i = 1
+                for n, w in ipairs(Pages.WAKE) do if w[1] == (get("wake") or 0) then i = n end end
+                put("wake", Pages.WAKE[i % #Pages.WAKE + 1][1]); self:redraw()
             elseif z.go == "files" then State.files = true; UIManager:close(self)
             elseif z.go == "kindle" then UIManager:broadcastEvent(Event:new("Exit"))
             elseif z.go == "goback" then
@@ -290,16 +338,53 @@ function BookDay:show(page)
     if State.view then State.view:go(page or "home"); return end
     State.files = false
     State.view = View:new{ page = page or "home" }
+    State.view.auto = fetchIfOld
     UIManager:show(State.view)
-    if get("lat") and not loadWeather() then
-        local NetworkMgr = require("ui/network/manager")
-        if NetworkMgr:isWifiOn() and NetworkMgr:isConnected() then
-            UIManager:scheduleIn(1, function() if State.view then State.view:refresh(true) end end)
-        end
-    end
+    UIManager:scheduleIn(1.5, function() if State.view and fetchIfOld(60) then State.view:redraw(true) end end)
 end
 
--- Draws the river to a picture just before the Kindle sleeps.
+-- Draws the chosen screen for sleeping. Returns the drawing, w and h.
+local function drawSleep()
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    if w > h then w, h = h, w end
+    local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    Pages.sleep(Paint.new(bb, w, h), context())
+    return bb, w, h
+end
+
+local wake = {}
+function wake.stop()
+    if wake.set and Device.wakeup_mgr then Device.wakeup_mgr:removeTasks(nil, wake.run) end
+    wake.set = false
+end
+function wake.start()
+    wake.stop()
+    local minutes = get("wake") or 0
+    if minutes <= 0 or not Device.wakeup_mgr then return end
+    local ok, bat = pcall(function() return Device:getPowerDevice():getCapacity() end)
+    if ok and bat and bat > 0 and bat < 15 then return end -- save the last of the battery
+    Device.wakeup_mgr:addTask(minutes * 60, wake.run)
+    wake.set = true
+end
+local function repaintSleep()
+    if not Device.screen_saver_mode then return end
+    local ok, err = pcall(function()
+        local bb, w, h = drawSleep()
+        Screen.bb:blitFrom(bb, 0, 0, 0, 0, w, h); bb:free()
+        Screen:refreshFull(0, 0, w, h)
+    end)
+    if not ok then logger.err("BookDay refresh:", err) end
+end
+wake.run = function()
+    wake.set = false
+    repaintSleep()
+    -- Give Wi-Fi a moment to come back, then correct the time and weather.
+    UIManager:scheduleIn(12, function() if Device.screen_saver_mode and fetchIfOld(55) then repaintSleep() end end)
+    UIManager:nextTick(function() if Device.screen_saver_mode then wake.start() end end)
+end
+
+-- Draws the chosen screen to a picture just before the Kindle sleeps.
 local function patchSleep()
     local Saver = require("ui/screensaver")
     if Saver.bookday then return end
@@ -307,18 +392,15 @@ local function patchSleep()
     local setup = Saver.setup
     Saver.setup = function(self, event, message)
         setup(self, event, message)
-        if get("sleep") == false or event or not self.ui then return end
+        if (get("saver") or (get("sleep") == false and "off")) == "off" or event or not self.ui then return end
         local ok, err = pcall(function()
-            local w, h = Screen:getWidth(), Screen:getHeight()
-            if w > h then w, h = h, w end
-            local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-            bb:fill(Blitbuffer.COLOR_WHITE)
-            Pages.sleep(Paint.new(bb, w, h), context())
+            local bb = drawSleep()
             bb:writePNG(STORE .. "/sleep.png"); bb:free()
         end)
         if not ok then logger.err("BookDay sleep screen:", err); return end
         self.screensaver_type, self.image_file, self.image = "random_image", STORE .. "/sleep.png", nil
         self.screensaver_background, self.show_message, self.overlay_message = "white", false, nil
+        wake.start()
     end
 end
 
@@ -335,6 +417,7 @@ function BookDay:addToMainMenu(items)
 end
 
 function BookDay:onResume()
+    wake.stop()
     if State.view then State.view:redraw(true); State.view:tick() end
 end
 

@@ -55,6 +55,39 @@ function Sky.hijri(y, m, d, shift)
     return n - floor(709 * hm / 24), months[hm], 30 * c + j - 30
 end
 
+-- Name of the moon's phase and how much is lit.
+function Sky.phase(age)
+    local lit = math.floor((1 - cos(2 * math.pi * age / 29.530588853)) * 50 + 0.5)
+    local n = { "New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent" }
+    return n[floor(age / 29.530588853 * 8 + 0.5) % 8 + 1], lit
+end
+
+-- City, hours from UTC in winter, and which summer-time rule it follows.
+Sky.cities = { { "New York", -5, "us" }, { "London", 0, "eu" }, { "Dubai", 4 }, { "Singapore", 8 }, { "Tokyo", 9 }, { "Sydney", 10, "au" } }
+
+-- Seconds since 1970 of the nth Sunday (or last, when n is 0) of a month, at an hour UTC.
+local function sunday(y, m, n, hour)
+    local function day(d) return Sky.julian(y, m, d) - 2440587.5 end
+    local first = day(1)
+    local s = first + (3 - floor(first + 0.5)) % 7 -- day 3 of 1970 was a Sunday
+    if n > 0 then s = s + 7 * (n - 1) else
+        local nexty, nextm = m == 12 and y + 1 or y, m % 12 + 1
+        local last = Sky.julian(nexty, nextm, 1) - 2440587.5
+        while s + 7 < last do s = s + 7 end
+    end
+    return floor(s + 0.5) * 86400 + hour * 3600
+end
+Sky.sunday = sunday
+
+function Sky.offset(z, utc)
+    local y = os.date("!*t", utc).year
+    local summer = false
+    if z[3] == "us" then summer = utc >= sunday(y, 3, 2, 2 - z[2]) and utc < sunday(y, 11, 1, 1 - z[2])
+    elseif z[3] == "eu" then summer = utc >= sunday(y, 3, 0, 1) and utc < sunday(y, 10, 0, 1)
+    elseif z[3] == "au" then summer = utc < sunday(y, 4, 1, 3 - 11) or utc >= sunday(y, 10, 1, 2 - z[2]) end
+    return z[2] + (summer and 1 or 0)
+end
+
 function Sky.clock(h)
     if not h then return "--:--" end
     local t = floor(h * 60 + 0.5) % 1440

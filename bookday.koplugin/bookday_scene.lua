@@ -79,8 +79,10 @@ function Scene.svg(o)
         end
         s[#s + 1] = Scene.moon(mx, my, mr, o.age or 14)
     end
+    if (o.style or "river") == "river" then
     add('<path d="M0 %dQ160 %d 330 %dQ500 %d 690 %dQ880 %d %d %dV%dH0Z" fill="%s"/>', hz - 60, hz - 140, hz - 70, hz - 10, hz - 90, hz - 160, W, hz - 60, hz + 4, far)
     add('<path d="M0 %dQ220 %d 470 %dQ760 %d %d %dV%dH0Z" fill="%s"/>', hz - 20, hz - 74, hz - 22, hz + 20, W, hz - 34, hz + 4, mid)
+    end
     local gx = mx
     local function at(t)
         local p = math.max(0, math.min(1, (t - o.rise) / (o.set - o.rise)))
@@ -102,6 +104,52 @@ function Scene.svg(o)
         if wx >= 2 then s[#s + 1] = cloud(math.floor(x) - 60, math.floor(y) - 60, 1, "#fff") end
         if wx >= 3 then s[#s + 1] = cloud(560, hz - o.arc - 60, 1.3, "#eee") end
     end
+    local tall = o.k or 1
+    if o.style == "mountains" then
+        local a, b, g, e = "#d0d0d0", "#a8a8a8", "#e6e6e6", "#999999"
+        if night then a, b, g, e = "#b0b0b0", "#8a8a8a", "#d8d8d8", "#808080" end
+        local function y(v) return math.floor(hz - v * tall) end
+        local ridge = string.format("M-40 %dL200 %d 300 %d 470 %d 640 %d 820 %d 960 %d 1120 %d", hz, y(250), y(170), y(330), y(150), y(270), y(190), y(60))
+        add('<path d="%sV%dH-40Z" fill="%s"/>', ridge, hz + 4, a)
+        -- Snow follows the slopes, so it always stays on the mountain.
+        for _, m in ipairs({ { 200, 250, 240 / 250, 100 / 80 }, { 470, 330, 170 / 160, 170 / 180 }, { 820, 270, 180 / 120, 140 / 80 } }) do
+            local x, t, l, r2 = m[1], m[2], m[3], m[4]
+            add('<path d="M%d %dL%.0f %d %.0f %d %.0f %d %.0f %d %.0f %dZ" fill="#fff"/>', x, y(t), x - 64 * l, y(t - 64), x - 26 * l, y(t - 50), x, y(t - 76), x + 24 * r2, y(t - 48), x + 56 * r2, y(t - 56))
+        end
+        add('<path d="%s" fill="none" stroke="%s" stroke-width="4" stroke-linejoin="round"/>', ridge, e)
+        add('<path d="M-20 %dQ260 %d 520 %dQ800 %d 1100 %dV%dH-20Z" fill="%s"/>', hz - 30, hz - 120, hz - 24, hz + 40, hz - 80, hz + 4, b)
+        add('<rect x="0" y="%d" width="%d" height="%d" fill="%s"/>', hz, W, o.h - hz, g)
+        for i = 1, 16 do
+            local x = (i * 197) % 1060 + rnd(-20, 20); local h = rnd(70, 130); local y = hz + rnd(4, 46)
+            if x < 330 or x > 700 then
+                add('<path d="M%d %dL%d %dH%dZM%d %dL%d %dH%dZ" fill="%s"/>', x, y - h, x + h * .3, y - h * .42, x - h * .3, x, y - h * .66, x + h * .38, y, x - h * .38, night and "#555" or "#666")
+            end
+        end
+    elseif o.style == "city" then
+        local a, b, g = "#d2d2d2", "#777777", "#ececec"
+        if night then a, b, g = "#b4b4b4", "#666666", "#dcdcdc" end
+        local x = -10
+        while x < W do local w, h = rnd(60, 120), math.floor(rnd(110, 300) * tall); add('<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>', x, hz - h, w, h, a); x = x + w end
+        x = -20
+        while x < W do
+            local w, h = rnd(80, 150), math.floor(rnd(70, 220) * tall)
+            local roof = rnd(1, 4)
+            add('<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>', x, hz - h, w, h + 2, b)
+            if roof == 1 then add('<path d="M%d %dL%d %d %d %dZ" fill="%s"/>', x, hz - h, x + w / 2, hz - h - 46, x + w, hz - h, b)
+            elseif roof == 2 then add('<rect x="%d" y="%d" width="8" height="60" fill="%s"/>', x + w / 2, hz - h - 58, b) end
+            for wy = hz - h + 18, hz - 26, 30 do
+                for wx = x + 14, x + w - 24, 26 do
+                    local lit = rnd(1, 10) > (night and 4 or 8)
+                    add('<rect x="%d" y="%d" width="12" height="16" fill="%s"/>', wx, wy, lit and "#fff" or (night and "#555" or "#8c8c8c"))
+                end
+            end
+            x = x + w + rnd(4, 26)
+        end
+        add('<rect x="0" y="%d" width="%d" height="%d" fill="%s"/>', hz, W, o.h - hz, g)
+        add('<rect x="0" y="%d" width="%d" height="5" fill="#999"/>', hz, W)
+        for i = 0, 11 do add('<rect x="%d" y="%d" width="56" height="7" fill="#fff"/>', i * 96 + 10, hz + 58) end
+        add('<g transform="translate(%d %d)"><path d="M0 0h150q14 0 14-14v-14q0-10-12-12l-30-6-26-26h-56l-24 28-14 2q-10 2-10 14v18q0 10 8 10z" fill="#555"/><path d="M46-46l16-18h16v18zM86-46v-18h14l18 18z" fill="#fff"/><circle cx="34" cy="2" r="15" fill="#333"/><circle cx="124" cy="2" r="15" fill="#333"/></g>', 620, hz + 46)
+    else
     add('<rect x="0" y="%d" width="%d" height="%d" fill="%s"/>', hz, W, o.h - hz, wat)
     for i = 0, 8 do
         local w = 150 - i * 9
@@ -115,6 +163,7 @@ function Scene.svg(o)
     local k = o.palms or .88
     s[#s + 1] = palm(92, hz - 20, 250 * k, 30, pc) .. palm(168, hz - 6, 180 * k, -22, pc) .. palm(38, hz - 16, 170 * k, -12, pc)
     s[#s + 1] = boat(o.boat[1], o.boat[2], o.boat[3], night and "#666" or "#444")
+    end
     if (o.wx or 0) >= 51 and (o.wx or 0) ~= 71 then
         for _ = 1, 70 do
             local x, y = rnd(0, W), rnd(330, hz)
@@ -125,6 +174,7 @@ function Scene.svg(o)
     return table.concat(s), at
 end
 
+Scene.sun = sun
 -- Small weather icons.
 function Scene.icon(code)
     local b = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">'
