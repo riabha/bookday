@@ -192,11 +192,11 @@ function Pages.settings(p, c)
     p:rect(0, 0, 1072, p.H, 255)
     p:text("Settings", 64, 44, { size = 84, bold = true })
     local z, y, s = {}, 262, c.set
-    for i, t in ipairs({ "Screens", "General" }) do
-        local x = 64 + (i - 1) * 480
-        p:rect(x, 160, 464, 72, c.tab == t and 220 or 255, 16); p:frame(x, 160, 464, 72, 3, 0, 16)
-        p:text(t, x + 232, 174, { size = 38, bold = c.tab == t, align = "center" })
-        z[#z + 1] = { x = x, y = 150, w = 464, h = 96, tab = t }
+    for i, t in ipairs({ "Screens", "General", "Help" }) do
+        local x = 64 + (i - 1) * 320
+        p:rect(x, 160, 304, 72, c.tab == t and 220 or 255, 16); p:frame(x, 160, 304, 72, 3, 0, 16)
+        p:text(t, x + 152, 174, { size = 38, bold = c.tab == t, align = "center" })
+        z[#z + 1] = { x = x, y = 150, w = 304, h = 96, tab = t }
     end
     local function row(title, note, value, go, on)
         p:text(title, 64, y + 10, { size = 40 })
@@ -223,7 +223,8 @@ function Pages.settings(p, c)
         row("Online time and weather", "Fetched by itself when Wi-Fi is on", nil, "online", s.online ~= false)
         row("Fetch now", c.weather_note, "Update", "refresh")
         row("Home picture", "Behind the clock on Home", (s.picture or "city"):gsub("^%l", string.upper), "picture")
-    else
+    elseif c.tab == "General" then
+        row("Without KOReader", "Test version: faster books, returns by itself", "Try it", "native")
         row("City", "Weather, sunrise and sunset", s.city or "Choose", "city")
         row("Temperature", "Also changes the wind speed", s.fahrenheit and "Fahrenheit" or "Celsius", "fahrenheit")
         row("Clock", "How times are written", s.h24 and "24-hour" or "12-hour", "h24")
@@ -234,6 +235,7 @@ function Pages.settings(p, c)
         end
         row("Open with KOReader", "BookDay appears first", nil, "autostart", s.autostart ~= false)
         row("New version", c.update_note or "You have BookDay " .. c.version, c.update_word or "Check", "update")
+    elseif c.tab == "Help" then
         if c.has_previous then row("Previous version", "In case of a problem", "Go back", "goback") end
         row("Problem report", "What BookDay did last", "Open", "report")
         row("KOReader files", "The plain file list", "Open", "files")

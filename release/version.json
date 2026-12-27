@@ -1,1 +1,1 @@
-{"version":"1.1.1","sha256":"6260ecaa0c9dc96f3b8cbf12596a02fa3139c0212021a0f718c6d18c6cc7976b","notes":"Books open again, and the screen saver appears when you lock. New: try the screen saver without locking, and a problem report page."}
+{"version":"1.2.0","sha256":"ef5f322af9438f9f249a2dd6ab624eb4ef3e879a90c798ce36ef5fc2de9e3532","notes":"New test: BookDay without KOReader. Books open faster and BookDay comes back when you close them. Find it in Settings, General."}

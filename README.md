@@ -43,3 +43,12 @@ Mountains, City, River, Big clock, Analog clock, Time in words, Weather, Sun and
 ## Privacy
 
 Your city and other settings stay on the Kindle. Your city's position is sent to Open-Meteo to get the weather, and nothing else is sent.
+
+## Without KOReader (test version)
+
+From 1.2.0, **Settings, General, Without KOReader** sets up a BookDay that runs directly on a jailbroken Kindle. Books open without closing anything first, and BookDay comes back when a book is closed. It is an early test: it has the clock, weather, bookshelf and lock picture, and the other pages follow if it works well.
+
+- The page is plain HTML and JavaScript in `bookday.koplugin/native/app`, shown by the Kindle's own web view.
+- `native-src/bookdayd.c` is a small helper. It listens only on the Kindle itself, opens books, watches for a book closing and draws the lock picture. Build it with `native-src/build.sh`.
+- None of Amazon's files are replaced. `remove.sh` takes BookDay's own copy off again.
+- The app settings file follows the one in [KindleForge](https://github.com/KindleTweaks/KindleForge), and the [Penguins Kindle Wiki](https://github.com/penguins184/Penguins-Kindle-Wiki) explains how such apps work.

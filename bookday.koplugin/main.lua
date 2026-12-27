@@ -14,6 +14,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local Library = require("bookday_library")
+local Native = require("bookday_native")
 local Net = require("bookday_net")
 local Paint = require("bookday_paint")
 local Pages = require("bookday_pages")
@@ -102,14 +103,16 @@ local function context()
         c.update_note = State.update.is_new and (State.update.notes or "Ready to install") or "You have the latest version"
         c.update_word = State.update.is_new and "Install " .. State.update.version or "Check"
     end
-    c.report = readFile(STORE .. "/report.txt")
+    local own, native = readFile(STORE .. "/report.txt"), readFile(ROOT .. "/bookday/report.txt")
+    c.report = (own or "") .. (native and "Without KOReader:\n" .. native or "")
+    if c.report == "" then c.report = nil end
     c.has_previous = Updater.hasPrevious(STORE)
     local ok, bat = pcall(function() return Device:getPowerDevice():getCapacity() end)
     c.battery = ok and bat or nil
     return c
 end
 
--- A short record of what happened, shown under Settings, General, Problem report.
+-- A short record of what happened, shown under Settings, Help, Problem report.
 local function note(text)
     local lines = {}
     for l in (readFile(STORE .. "/report.txt") or ""):gmatch("[^\n]+") do lines[#lines + 1] = l end
@@ -308,6 +311,20 @@ function View:update()
     end)
 end
 
+-- Sets up and starts the BookDay that needs no KOReader. This one stays installed.
+function View:native()
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{ text = "Try BookDay without KOReader?\n\nKOReader will close, and the test page appears after about 20 seconds. Later you can open it from your library as “BookDay Test”. This version stays as it is.", ok_text = "Try it", ok_callback = function()
+        local ok, err = Native.install(PLUGINS .. "/bookday.koplugin", ROOT, {
+            books = loadBooks(), uri = Library.uri, version = VERSION, city = get("city"), lat = get("lat"), lon = get("lon"),
+            zone = get("zone"), offset = get("clock_offset"), h24 = get("h24"), fahrenheit = get("fahrenheit"),
+            lock = function(name) local bb = State.drawSleep(); bb:writePNG(name); bb:free() end })
+        if not ok then note("native: " .. tostring(err)); return say("The test version could not be set up.\n" .. tostring(err)) end
+        note("native test set up")
+        if Device:isKindle() then Native.launch(ROOT); self:leave() else say("Set up in " .. ROOT .. "/bookday") end
+    end })
+end
+
 -- Saves a chosen screen. A clock on a sleeping screen stands still, so offer to refresh it.
 function View:choose(z)
     put(z.set, z.value); self:redraw()
@@ -347,6 +364,7 @@ function View:onTap(_, ges)
                 put("wake", Pages.WAKE[i % #Pages.WAKE + 1][1]); self:redraw()
             elseif z.go == "files" then State.files = true; UIManager:close(self)
             elseif z.go == "kindle" then self:leave()
+            elseif z.go == "native" then self:native()
             elseif z.go == "preview" then self:go("sleep")
             elseif z.go == "goback" then
                 if Updater.goBack(PLUGINS, STORE) then UIManager:askForRestart("The previous version is back. Restart KOReader to use it.") end
@@ -377,6 +395,7 @@ local function drawSleep()
     Pages.sleep(Paint.new(bb, w, h), context())
     return bb, w, h
 end
+State.drawSleep = drawSleep
 
 local wake = {}
 function wake.stop()
