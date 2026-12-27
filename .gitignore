@@ -1,0 +1,11 @@
+# Personal settings stay on the Kindle, never here
+settings.local.lua
+*.local.*
+calendar-links*
+*.sdr/
+
+# Books
+*.epub
+*.kfx
+*.azw3
+*.mobi
