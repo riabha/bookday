@@ -54,7 +54,18 @@ Official guide: [Getting KOReader](https://kindlemodding.org/jailbreaking/whats-
 
 ## Part 5: Install BookDay
 
-**Not available yet.** BookDay is still in the design stage. The download and steps will appear here with version 1.
+1. Exit KOReader and connect the Kindle by USB.
+2. Download [bookday.zip](https://github.com/riabha/bookday/raw/main/release/bookday.zip) and extract it.
+3. Copy the `bookday.koplugin` folder into `koreader/plugins` on the Kindle.
+4. Optional: copy [BookDay.sh](https://github.com/riabha/bookday/raw/main/extras/BookDay.sh) into `documents` to get a BookDay item in the Kindle library.
+5. Eject the Kindle and open KOReader. BookDay appears first.
+6. Turn on Wi-Fi, open Settings in BookDay and choose your city. This also loads the weather and sets the correct time.
+
+Later versions install over Wi-Fi: Settings, New version, Check.
+
+If you use another home screen add-on, such as SimpleUI, turn it off first.
+
+To remove BookDay, delete `koreader/plugins/bookday.koplugin`.
 
 ## Thanks to
 
@@ -63,3 +74,8 @@ Official guide: [Getting KOReader](https://kindlemodding.org/jailbreaking/whats-
 - [Kindle-Filler-Disk](https://github.com/bastianmarin/Kindle-Filler-Disk/)
 
 These are separate projects with their own licences. BookDay is not connected to them or to Amazon.
+
+BookDay also uses:
+
+- [Open-Meteo](https://open-meteo.com/) for weather and city search
+- [Gelasio](https://github.com/SorkinType/Gelasio), the font BookDay Serif is made from (SIL Open Font License)

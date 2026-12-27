@@ -2,7 +2,7 @@
 
 **Your books and your day.** A calm home screen for a jailbroken Kindle.
 
-BookDay is a KOReader add-on in the design stage. It is not ready to install yet.
+BookDay is a KOReader add-on. Version 1.0.0 is the first release, so expect small problems.
 
 | Opening | Today | Screen saver |
 |---|---|---|
@@ -16,16 +16,23 @@ The entries in these pictures are samples.
 
 ## Installing
 
-[Step-by-step guide](docs/INSTALL.md), from an ordinary Kindle to KOReader. The BookDay step will be added with version 1.
+[Step-by-step guide](docs/INSTALL.md), from an ordinary Kindle to BookDay.
 
-## Planned for version 1
+## In version 1.0.0
 
-- Home, Books and Today pages
-- River screen saver that follows the sun through the day
-- River clock for a desk
-- Weather and prayer times
-- Events and tasks from Google Calendar (read only)
+- Home, Books, Today and Settings pages
+- Kindle books open in the Kindle's own viewer; EPUB copies open in KOReader
+- River screen saver, by day and by night, with the moon in its real phase
+- Desk clock
+- Prayer times, Hijri date and a 5-day forecast
 - Updates over Wi-Fi, installed only when you choose
+
+## Planned
+
+- Events and tasks from Google Calendar (read only)
+- More screen savers, highlights and a month page
+
+The screen saver shows while BookDay or KOReader is open. In the Kindle's own viewer, the Kindle shows its own.
 
 ## Target device
 
