@@ -221,5 +221,17 @@ var STYLE = [
   '.w { display: inline-block; direction: ltr; }',
   '.ink1 .s, .ink2 .s, .ink1 .cal .hd p, .ink2 .cal .hd p { color: #000; }',
   '.ink1 p, .ink1 span { -webkit-text-stroke: 0.4px; }',
-  '.ink2 p, .ink2 span { -webkit-text-stroke: 1px; }'
+  '.ink2 p, .ink2 span { -webkit-text-stroke: 1px; }',
+  '/* Drop-down and Apps: black on white, no grey */',
+  '.tile, .tile.on { background: #fff; color: #000; }',
+  '.tile.on p { font-weight: bold; }',
+  '.tall .tile p { font-size: 2.55u; }',
+  '#drop .s { color: #000; }',
+  '#drop .btn { background: #fff; border: 0.3u solid #000; }',
+  '#drop .slide .btn { padding: 0.6u 0; }',
+  '#drop .right .btn { background: #000; color: #fff; }',
+  '#drop .cell { background: #fff; border: 0.2u solid #000; }',
+  '#drop .cell.on { background: #000; }',
+  '#drop { border-bottom: 0.5u solid #000; -webkit-box-shadow: none; box-shadow: none; }',
+  '#drop .close div { background: #000; }'
 ].join("\n");

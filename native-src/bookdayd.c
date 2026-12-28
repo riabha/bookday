@@ -268,8 +268,17 @@ static int plain_grey(const char *in, const char *out) {
 #ifndef GREY
 #define GREY "/tmp/bookday-lock.png"
 #endif
+/* Makes the grey copy once for each picture, before it is needed, so locking is quick. */
+static const char *ready(const char *from) {
+    static char was[340]; char is[340]; struct stat f;
+    if (stat(from, &f)) return from;
+    snprintf(is, sizeof is, "%.280s %ld %ld", from, (long)f.st_mtime, (long)f.st_size);
+    if (!strcmp(is, was) && access(GREY, R_OK) == 0) return GREY;
+    was[0] = 0; if (!plain_grey(from, GREY)) return from;
+    strcpy(was, is); return GREY;
+}
 static int draw_lock(const char *from, int flash) {
-    const char *pic = plain_grey(from, GREY) ? GREY : from;
+    const char *pic = ready(from);
     static const char *tool[] = { "/var/local/bookday/fbink", BASE "/fbink", ROOT "/libkh/bin/fbink" };
     char arg[320];
     for (int fit = 1; fit >= 0; fit--) for (int i = 0; i < 3; i++) if (access(tool[i], X_OK) == 0) {
@@ -282,16 +291,16 @@ static int draw_lock(const char *from, int flash) {
     return run(b, 0, 0) == 0 ? 9 : 0;
 }
 
-static char drawn[300];
+static char drawn[300]; static double again;
 static void asleep(const char *why) {
     char m[400]; const char *pic = lock_file();
     if (*locked) return;
     *locked = 1;
-    if (access(pic, R_OK)) { locked[1]++; note("locked, Amazon's own picture"); return; }
-    usleep(500000); shield_up(SW, SH, 0xffffff); locked[1]++; /* the page sees this and turns to Home behind the cover */ usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
+    if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
+    usleep(100000); shield_up(SW, SH, 0xffffff); usleep(500000); snprintf(drawn, sizeof drawn, "%s", pic);
     int k = draw_lock(pic, 1);
     snprintf(m, sizeof m, "locked (%s), %s %s by %d, cover %s", why, strrchr(pic, '/') + 1, k ? "drawn" : "NOT drawn", k, shield ? "up" : "missing"); note(m);
-    sleep(3); if (*locked && k) draw_lock(pic, 0); /* in case something painted late */
+    again = k ? now() + 2.5 : 0; /* once more, in case something painted late */
 }
 /* Just before the deep sleep: ask to be woken shortly after midnight, so the date stays right. */
 static void plan_midnight(void) {
@@ -310,8 +319,12 @@ static void awake(void) {
     if (!*locked) return;
     *locked = 0; active(a, sizeof a);
     /* An open book stays open. From anywhere else the Kindle wakes in BookDay. */
-    if (access(BASE "/no-wake-home", F_OK) && a[0] && !strstr(a, "reader") && !strstr(a, "bookday")) { start(APP); note("woke elsewhere, going to BookDay"); }
-    shield_down(); note("unlocked");
+    if (access(BASE "/no-wake-home", F_OK) && a[0] && !strstr(a, "reader")) {
+        locked[1]++; /* the page sees this and turns to Home; the cover stays until it has */
+        if (!strstr(a, "bookday")) { start(APP); note("woke elsewhere, going to BookDay"); }
+        for (int i = 0; i < 32 && locked[2] != locked[1]; i++) usleep(50000);
+    }
+    again = 0; shield_down(); note("unlocked");
 }
 
 /* Waits for the Kindle to lock and unlock. */
@@ -323,11 +336,22 @@ static void lock_loop(void) {
         amazon_lock(access(BASE "/lock-off", F_OK) == 0);
         if (quick < 4) {
             snprintf(cmd, sizeof cmd, "%s com.lab126.powerd goingToScreenSaver,outOfScreenSaver,readyToSuspend,wakeupFromSuspend 2>&1", how[turn % 2]);
-            FILE *f = popen(cmd, "r");
-            while (f && fgets(l, sizeof l, f)) {
+            FILE *f = popen(cmd, "r"); char b[512]; int have = 0, fd = f ? fileno(f) : -1;
+            while (f) {
+                char *e = memchr(b, '\n', have);
+                if (!e && have < (int)sizeof b - 1) {
+                    struct pollfd p = { fd, POLLIN, 0 }; double w = again ? again - now() : 60;
+                    int k = poll(&p, 1, w > 0 ? (int)(w * 1000) + 1 : 0);
+                    if (k > 0) { int g = read(fd, b + have, sizeof b - 1 - have); if (g <= 0) break; have += g; continue; }
+                    if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
+                    else if (!*locked && access(lock_file(), R_OK) == 0) ready(lock_file());
+                    continue;
+                }
+                int n = e ? (int)(e - b) + 1 : have; int m = n < (int)sizeof l ? n : (int)sizeof l - 1;
+                memcpy(l, b, m); l[m] = 0; memmove(b, b + n, have - n); have -= n;
                 any = 1;
                 if (strstr(l, "outOf")) awake();
-                else if (strstr(l, "goingTo")) asleep("signal");
+                else if (strstr(l, "goingTo")) { if (*locked) { *locked = 0; shield_down(); note("the last unlock was missed"); } asleep("signal"); }
                 else if (strstr(l, "readyTo")) { asleep("suspend signal"); plan_midnight(); }
                 else if (strstr(l, "wakeupFrom")) { sleep(1); new_day(); }
                 else { l[strcspn(l, "\r\n")] = 0; note(l); }
@@ -340,7 +364,7 @@ static void lock_loop(void) {
             char w[64], *g[] = { "lipc-get-prop", "com.lab126.powerd", "state", 0 };
             run(g, w, sizeof w);
             if (strcasestr(w, "screensaver") || strcasestr(w, "suspend")) asleep(w); else awake();
-            sleep(3);
+            sleep(2); if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
         }
     }
 }
@@ -445,11 +469,14 @@ static int keep(const char *q, char *data, long n) {
 }
 
 /* Keeps the Kindle on for the dashboard. The page asks again every minute. If it stops asking, this ends by itself. */
-static double awake_until;
+/* Dashboards and the timer stay on by telling the Kindle now and then that somebody touched it.
+   "preventScreenSaver" is never used: with it the Kindle ignores its own power button. */
+static double awake_until, touched;
 static void keep_awake(int on) {
-    char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", on ? "1" : "0", 0 };
-    if (on != (awake_until > 0)) run(a, 0, 0);
     awake_until = on ? now() + 200 : 0;
+    if (!on || *locked || now() - touched < 100) return;
+    char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "touchScreenSaverTimeout", "1", 0 };
+    touched = now(); run(a, 0, 0);
 }
 
 static void answer(int c) {
@@ -491,6 +518,7 @@ static void answer(int c) {
         int x = run(a, 0, 0), y = x ? run(b, 0, 0) : 0; char t[80]; snprintf(t, sizeof t, "sync: menu %d, direct %d", x, y); note(t); if (y) strcpy(body, "no");
     } else if (!strncmp(q, "GET /sleep?", 11)) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
+    } else if (!strncmp(q, "GET /clean", 10) && *locked) { strcpy(body, "no"); /* never wipe the lock picture */
     } else if (!strncmp(q, "GET /clean", 10)) {
         char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 };
         if (run(a, 0, 0)) { shield_up(SW, SH, 0); usleep(450000); shield_down(); } /* one black blink removes the shadows */
@@ -511,6 +539,7 @@ static void answer(int c) {
     else if (!strncmp(q, "GET /trylock", 12)) { const char *pic = lock_file(); if (access(pic, R_OK)) strcpy(body, "no"); else { int k = draw_lock(pic, 1); char t[80]; snprintf(t, sizeof t, "try picture by %d", k); note(t); if (!k) strcpy(body, "no"); } }
     else if (!strncmp(q, "GET /full/", 10)) { if (q[10] == '0') put_file(FULL_OFF, "off\n", 4); else unlink(FULL_OFF); }
     else if (!strncmp(q, "GET /wakehome/", 14)) { if (q[14] == '0') put_file(BASE "/no-wake-home", "1\n", 2); else unlink(BASE "/no-wake-home"); }
+    else if (sscanf(q, "GET /turned/%d", &k) == 1) locked[2] = k;
     else if (!strncmp(q, "GET /naps", 9)) snprintf(body, sizeof body, "%d", locked[1]);
     else if (!strncmp(q, "GET /state", 10)) {
         char b[32], l[32], w[40], *f[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }, on[16], *g[] = { "lipc-get-prop", "com.lab126.cmd", "wirelessEnable", 0 }; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
@@ -551,18 +580,23 @@ int main(void) {
     setsid(); if (chdir("/")) {}
     signal(SIGPIPE, SIG_IGN); signal(SIGHUP, SIG_IGN);
     int z = open("/dev/null", O_RDWR); dup2(z, 0); dup2(z, 1); dup2(z, 2);
-    locked = mmap(0, 2 * sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    locked = mmap(0, 3 * sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (locked == MAP_FAILED) return 1;
     *locked = 0;
-    if (fork() == 0) { close(s); lock_loop(); _exit(0); }
+    { char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", "0", 0 }; run(a, 0, 0); } /* an older BookDay may have left it on */
+    pid_t lk = fork(), gone;
+    if (lk == 0) { close(s); lock_loop(); _exit(0); }
     pid_t fs = fork();
     if (fs == 0) { close(s); full_loop(); _exit(0); }
     note("helper started");
     for (;;) {
-        while (waitpid(-1, 0, WNOHANG) > 0) {}
+        while ((gone = waitpid(-1, 0, WNOHANG)) > 0) if (gone == lk) { /* the lock part must always run */
+            note("the lock part stopped, starting it again"); *locked = 0; sleep(1);
+            if ((lk = fork()) == 0) { close(s); lock_loop(); _exit(0); }
+        }
         struct pollfd p = { s, POLLIN, 0 };
-        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : awake_until > 0 ? 30000 : -1);
-        if (awake_until > 0 && now() > awake_until) keep_awake(0);
+        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : 60000);
+        if (awake_until > 0 && now() > awake_until) awake_until = 0;
         if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
         else if (armed) watch();
     }

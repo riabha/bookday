@@ -391,7 +391,7 @@
   function lit(id) { return id === "wifi" ? !!state.wifi : id === "plane" && !state.wifi; }
   function glyph(c, id, white) {
     var g = c.getContext("2d"), i, P2 = Math.PI * 2;
-    c.width = 112; c.height = 112; g.fillStyle = white ? "#444" : "#fff"; g.beginPath(); g.arc(56, 56, 55, 0, P2, false); g.fill(); g.translate(20, 20); g.lineWidth = 5; g.strokeStyle = g.fillStyle = white ? "#fff" : "#000"; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
+    c.width = 112; c.height = 112; g.fillStyle = white ? "#000" : "#fff"; g.beginPath(); g.arc(56, 56, 55, 0, P2, false); g.fill(); if (white || c.id.indexOf("set") === 0) { g.translate(20, 20); g.lineWidth = 5; } else { g.translate(5.6, 5.6); g.scale(1.4, 1.4); g.lineWidth = 4.6; } g.strokeStyle = g.fillStyle = white ? "#fff" : "#000"; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
     if (id === "wifi") { for (i = 1; i < 4; i++) { g.moveTo(36 + 16 * i * Math.cos(Math.PI * 1.25), 58 + 16 * i * Math.sin(Math.PI * 1.25)); g.arc(36, 58, 16 * i, Math.PI * 1.25, Math.PI * 1.75, false); } g.stroke(); g.beginPath(); g.arc(36, 57, 5, 0, P2, false); g.fill(); return; }
     if (id === "sleep") { g.arc(36, 36, 25, Math.PI * 0.12, Math.PI * 1.38, false); g.quadraticCurveTo(26, 44, 59, 45); g.fill(); return; }
     if (id === "plane") { g.lineWidth = 3; g.moveTo(36, 5); g.quadraticCurveTo(41, 9, 41, 17); g.lineTo(41, 28); g.lineTo(65, 43); g.lineTo(65, 49); g.lineTo(41, 42); g.lineTo(40, 56); g.lineTo(49, 62); g.lineTo(49, 67); g.lineTo(36, 63); g.lineTo(23, 67); g.lineTo(23, 62); g.lineTo(32, 56); g.lineTo(31, 42); g.lineTo(7, 49); g.lineTo(7, 43); g.lineTo(31, 28); g.lineTo(31, 17); g.quadraticCurveTo(31, 9, 36, 5); g.fill(); return; }
@@ -413,14 +413,14 @@
       else if (id === "calendar") { box(10, 15, 52, 47); line([10, 29, 62, 29]); line([24, 8, 24, 20]); line([48, 8, 48, 20]); line([24, 41, 24.5, 41]); line([36, 41, 36.5, 41]); line([48, 41, 48.5, 41]); line([24, 52, 24.5, 52]); line([36, 52, 36.5, 52]); }
       else if (id === "todo") { line([9, 20, 15, 26, 25, 13]); line([36, 20, 63, 20]); line([9, 48, 15, 54, 25, 41]); line([36, 48, 63, 48]); }
       else if (id === "quote") { line([10, 12, 62, 12, 62, 48, 36, 48, 24, 62, 24, 48, 10, 48, 10, 12]); line([21, 25, 51, 25]); line([21, 36, 42, 36]); }
-      else if (id === "stats") { line([10, 62, 64, 62]); line([20, 52, 20, 40]); line([36, 52, 36, 26]); line([52, 52, 52, 12]); g.lineWidth = 8; }
+      else if (id === "stats") { line([10, 62, 64, 62]); g.stroke(); g.beginPath(); line([20, 50, 20, 40]); line([36, 50, 36, 26]); line([52, 50, 52, 12]); g.lineWidth = 8; }
       else if (id === "calc") { box(15, 8, 42, 56); line([24, 20, 48, 20]); for (i = 0; i < 6; i++) { line([25 + i % 3 * 11, 36 + (i > 2 ? 14 : 0), 25.5 + i % 3 * 11, 36 + (i > 2 ? 14 : 0)]); } }
       else if (id === "board") { box(8, 14, 56, 38); line([26, 62, 46, 62]); line([18, 26, 34, 26]); line([18, 38, 28, 38]); line([44, 26, 44, 40]); line([54, 32, 54, 40]); }
       else if (id === "note") { line([16, 8, 46, 8, 58, 20, 58, 64, 16, 64, 16, 8]); line([26, 30, 48, 30]); line([26, 42, 48, 42]); line([26, 53, 40, 53]); }
       else if (id === "abc") { line([8, 54, 20, 18, 32, 54]); line([13, 42, 27, 42]); line([42, 18, 42, 54]); ring(52, 43, 10); }
       else if (id === "swap") { line([10, 26, 60, 26]); line([48, 14, 60, 26]); line([60, 48, 10, 48]); line([22, 60, 10, 48]); }
       else if (id === "game") { box(10, 10, 52, 52); line([36, 10, 36, 62]); line([10, 36, 62, 36]); }
-      else if (id === "dice") { box(10, 10, 52, 52); g.lineWidth = 9; line([24, 24, 24.5, 24]); line([48, 24, 48.5, 24]); line([36, 36, 36.5, 36]); line([24, 48, 24.5, 48]); line([48, 48, 48.5, 48]); }
+      else if (id === "dice") { box(10, 10, 52, 52); g.stroke(); g.beginPath(); g.lineWidth = 9; line([24, 24, 24.5, 24]); line([48, 24, 48.5, 24]); line([36, 36, 36.5, 36]); line([24, 48, 24.5, 48]); line([48, 48, 48.5, 48]); }
       else if (id === "store") { line([12, 24, 60, 24, 56, 63, 16, 63, 12, 24]); g.moveTo(25, 32); g.lineTo(25, 20); g.arc(36, 20, 11, Math.PI, P2, false); g.lineTo(47, 32); }
       else { ring(36, 36, 26); line([10, 36, 62, 36]); g.moveTo(36, 10); g.quadraticCurveTo(12, 36, 36, 62); g.moveTo(36, 10); g.quadraticCurveTo(60, 36, 36, 62); }
       g.stroke(); return;
@@ -639,16 +639,16 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
   }
   if (K && K.appmgr) { K.appmgr.ongo = shown; }
   window.onresize = fit;
-  // After each sleep, turn to Home. This happens while the lock screen still covers the page.
+  // After each sleep, turn to Home. The lock screen covers the page until this is done.
   var sleeps = null;
   setInterval(function () {
-    if (!started) { return; }
+    if (!started || ms() - opening < 8000) { return; }
     tell("naps", function (t) {
       if (t === null || !/^\d+$/.test(t)) { return; }
       var slept = sleeps !== null && t !== sleeps; sleeps = t;
-      if (slept && S.wakehome && view !== "note") { closeOverlay(); wait(null); go("home"); status(); }
+      if (slept) { if (view !== "note") { closeOverlay(); wait(null); go("home"); status(); } tell("turned/" + t); setTimeout(function () { tell("clean"); }, 1200); }
     });
-  }, 3000);
+  }, 1000);
   setInterval(fit, 3000); // the Kindle changes the page size a moment after opening
   window.onerror = function (m, f, l) { note("error_" + m + "_line_" + l); };
   (function tick() { var c = el("clock"); if (c) { c.innerHTML = now(); } if (el("strip") && pageW) { strip(); } if (preview && preview.kind === "dash") { Screens.draw(el("fullpic"), preview.id, lockInfo(), 1072); tell("awake/1"); if (new Date().getMinutes() % 15 === 0) { tell("clean"); } } setTimeout(tick, 60000 - ms() % 60000 + 300); }());
@@ -660,7 +660,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
       if (t === null && tries > 0) { setTimeout(function () { begin(tries - 1); }, 1500); return; }
       try { o = JSON.parse(t); for (k in o) { if (o.hasOwnProperty(k)) { S[k] = o[k]; } } } catch (e) {}
       if (!S.fav) { S.fav = {}; } if (!S.done) { S.done = {}; } if (!S.todo) { S.todo = []; } if (!S.notes) { S.notes = []; }
-      loaded = t !== null; started = true; if (S.start && S.start !== "home") { go(S.start); } shown(); show();
+      loaded = t !== null; started = true; ink(); if (S.start && S.start !== "home") { go(S.start); } shown(); show();
       if (loaded && D.version && S.version !== D.version) {
         if (/^1\.[0-8]\./.test(S.version) && !S.clean) { S.clean = 5; }
         if (S.version) { say("BookDay is now " + D.version, 3000); }
