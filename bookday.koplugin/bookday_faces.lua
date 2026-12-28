@@ -155,7 +155,7 @@ add("month", "Month", "A calendar page", false, function(p, c)
     p:line(64, 1180, 944, 0)
     p:text(T.day(c) .. " " .. c.t.day, 64, 1206, { size = 56, bold = true })
     p:text("Week " .. T.week_number(c), 1008, 1212, { size = 44, align = "right", grey = 60 })
-    foot(p, c, 1310, c.set.city)
+    foot(p, c, 1310, c.weather and c.set.city or "")
 end)
 
 add("world", "World clock", "Six cities at once", true, function(p, c)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Name: BookDay Test
+# Name: BookDay
 # Author: Riaz Bhanbhro
 # DontUseFBInk
 

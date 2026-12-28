@@ -19,11 +19,6 @@ local function write(name, text)
     h:write(text); h:close()
 end
 
-local function escape(path) return (path:gsub("[^%w%-%._~/]", function(c) return string.format("%%%02X", c:byte()) end)) end
-
--- KOReader may give a path that starts from its own folder. The page needs the whole path.
-local function whole(path) return path:sub(1, 1) == "/" and path or lfs.currentdir() .. "/" .. path:gsub("^%./", "") end
-
 local function js(v)
     if type(v) == "string" then
         return '"' .. v:gsub('[%c"\\<]', function(c) return string.format("\\u%04x", c:byte()) end) .. '"'
@@ -31,32 +26,31 @@ local function js(v)
     return tostring(v)
 end
 
--- from: the plugin folder. root: storage root. info: books, uri, city, lat, lon, zone, offset, h24, fahrenheit, version, lock.
+-- from: the plugin folder. root: storage root. info: books, names, city, lat, lon, zone, offset, h24, fahrenheit, version, lock.
 function Native.install(from, root, info)
     local to = root .. "/bookday"
     return pcall(function()
         lfs.mkdir(to); lfs.mkdir(to .. "/app")
-        for _, n in ipairs({ "start.sh", "remove.sh", "bookdayd", "app/index.html", "app/style.css", "app/app.js", "app/config.xml" }) do
+        for _, n in ipairs({ "start.sh", "remove.sh", "update.sh", "remove-koreader.sh", "bookdayd", "app/index.html", "app/style.css", "app/app.js", "app/config.xml" }) do
             assert(copy(from .. "/native/" .. n, to .. "/" .. n))
         end
         for _, n in ipairs({ "BookDaySerif-Regular.ttf", "BookDaySerif-Bold.ttf" }) do assert(copy(from .. "/fonts/" .. n, to .. "/app/" .. n)) end
         copy("fbink", to .. "/fbink") -- draws the lock picture. Comes with KOReader.
         write(to .. "/version.txt", info.version .. "\n")
-        local lines, list = {}, {}
-        for _, b in ipairs(info.books) do
-            if b.amazon and not b.file:find("[\r\n]") then
-                local n, uri = #lines + 1, info.uri(b.file)
-                lines[n] = uri
-                list[n] = string.format('{"n":%d,"title":%s,"uri":%s%s}', n, js(b.title), js(uri), b.cover and ',"cover":' .. js("file://" .. escape(whole(b.cover))) or "")
-            end
+        lfs.mkdir(to .. "/covers")
+        local names, covers = {}, {}
+        for k, v in pairs(info.names or {}) do names[#names + 1] = js(k) .. ":" .. js(v) end
+        for _, b in ipairs(info.books) do -- the person's own cover pictures. The page finds Amazon's by itself.
+            local file = b.cover and b.cover:match("/covers/([^/]+)$")
+            if file and copy(b.cover, to .. "/covers/" .. file) then covers[#covers + 1] = js(b.title) .. ":" .. js(file) end
         end
-        write(to .. "/books.txt", table.concat(lines, "\n") .. "\n")
-        local d = { '"version":' .. js(info.version), '"offset":' .. js(info.offset or 0), '"zone":' .. js(info.zone or 0), '"h24":' .. js(info.h24 == true), '"fahrenheit":' .. js(info.fahrenheit == true) }
+        write(to .. "/zone.txt", string.format("%d\n", (info.zone or 0) * 3600 + (info.offset or 0)))
+        local d = { '"root":' .. js("file://" .. root), '"offset":' .. js(info.offset or 0), '"zone":' .. js(info.zone or 0), '"h24":' .. js(info.h24 == true), '"fahrenheit":' .. js(info.fahrenheit == true) }
         if info.lat and info.lon then d[#d + 1] = '"lat":' .. js(info.lat); d[#d + 1] = '"lon":' .. js(info.lon); d[#d + 1] = '"city":' .. js(info.city or "") end
-        d[#d + 1] = '"books":[\n' .. table.concat(list, ",\n") .. "]"
+        d[#d + 1] = '"names":{' .. table.concat(names, ",") .. "}"; d[#d + 1] = '"covers":{' .. table.concat(covers, ",") .. "}"
         write(to .. "/app/data.js", "window.BOOKDAY = {" .. table.concat(d, ",") .. "};\n")
         info.lock(to .. "/lock.png")
-        assert(copy(from .. "/native/launcher.sh", root .. "/documents/BookDayTest.sh"))
+        assert(copy(from .. "/native/launcher.sh", root .. "/documents/BookDay.sh"))
     end)
 end
 

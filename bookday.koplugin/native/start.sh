@@ -1,5 +1,6 @@
 #!/bin/sh
 # Puts the BookDay page and helper in place and shows it. Nothing of Amazon's is replaced.
+export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:$PATH
 B=/mnt/us/bookday
 T=/var/local/mesquite/bookday
 V=/var/local/bookday
@@ -11,16 +12,23 @@ app() { lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null; }
 tail -n 40 "$B/report.txt" > /tmp/bookday-report 2>/dev/null && cat /tmp/bookday-report > "$B/report.txt"
 say "BookDay $(cat "$B/version.txt" 2>/dev/null), firmware $(sed -n 's/.*\(5\.[0-9.]*\).*/\1/p' /etc/prettyversion.txt 2>/dev/null | head -n 1)"
 
+# Extra pictures can arrive as one file.
+if [ -f "$B/extras.tar.gz" ]; then
+    tar xzf "$B/extras.tar.gz" -C "$B" && rm -f "$B/extras.tar.gz" || say "could not unpack the pictures"
+fi
+
 mkdir -p "$V" /var/local/mesquite
 if ! cmp -s "$B/bookdayd" "$V/bookdayd"; then
     killall bookdayd 2>/dev/null; sleep 1
-    cp "$B/bookdayd" "$V/bookdayd"
+    cp "$B/bookdayd" "$V/bookdayd.new" && mv -f "$V/bookdayd.new" "$V/bookdayd"
 fi
 [ -f "$B/fbink" ] && ! cmp -s "$B/fbink" "$V/fbink" && cp "$B/fbink" "$V/fbink"
 chmod 755 "$V/bookdayd" "$V/fbink" 2>/dev/null
 
 rm -rf /var/local/mesquite/bookday
 cp -r "$B/app" "$T" || { say "could not copy the page"; exit 1; }
+
+echo "window.BOOKDAY = window.BOOKDAY || { offset: 0, zone: 0 }; window.BOOKDAY.version = \"$(cat "$B/version.txt")\"; window.BOOKDAY.root = window.BOOKDAY.root || \"file:///mnt/us\";" >> "$T/data.js"
 
 sqlite3 /var/local/appreg.db <<SQL || say "could not register"
 INSERT OR IGNORE INTO interfaces(interface) VALUES('application');

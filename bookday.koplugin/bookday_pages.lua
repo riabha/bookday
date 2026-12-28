@@ -224,7 +224,7 @@ function Pages.settings(p, c)
         row("Fetch now", c.weather_note, "Update", "refresh")
         row("Home picture", "Behind the clock on Home", (s.picture or "city"):gsub("^%l", string.upper), "picture")
     elseif c.tab == "General" then
-        row("Without KOReader", "Test version: faster books, returns by itself", "Try it", "native")
+        row("Without KOReader", "Faster books, returns by itself", "Try it", "native")
         row("City", "Weather, sunrise and sunset", s.city or "Choose", "city")
         row("Temperature", "Also changes the wind speed", s.fahrenheit and "Fahrenheit" or "Celsius", "fahrenheit")
         row("Clock", "How times are written", s.h24 and "24-hour" or "12-hour", "h24")

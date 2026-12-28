@@ -67,7 +67,8 @@ end
 local function loadBooks()
     if not State.books then
         local ok, names = pcall(dofile, STORE .. "/titles.lua")
-        State.books = Library.load(ROOT, ok and names or nil, STORE .. "/covers", get("opened", {}))
+        State.names = ok and names or nil
+        State.books = Library.load(ROOT, State.names, STORE .. "/covers", get("opened", {}))
     end
     return State.books
 end
@@ -314,13 +315,13 @@ end
 -- Sets up and starts the BookDay that needs no KOReader. This one stays installed.
 function View:native()
     local ConfirmBox = require("ui/widget/confirmbox")
-    UIManager:show(ConfirmBox:new{ text = "Try BookDay without KOReader?\n\nKOReader will close, and the test page appears after about 20 seconds. Later you can open it from your library as “BookDay Test”. This version stays as it is.", ok_text = "Try it", ok_callback = function()
+    UIManager:show(ConfirmBox:new{ text = "Try BookDay without KOReader?\n\nKOReader will close, and the new page appears after about 20 seconds. From then on, the BookDay icon in your library opens it directly. You can remove KOReader from there.", ok_text = "Try it", ok_callback = function()
         local ok, err = Native.install(PLUGINS .. "/bookday.koplugin", ROOT, {
-            books = loadBooks(), uri = Library.uri, version = VERSION, city = get("city"), lat = get("lat"), lon = get("lon"),
+            books = loadBooks(), names = State.names, version = VERSION, city = get("city"), lat = get("lat"), lon = get("lon"),
             zone = get("zone"), offset = get("clock_offset"), h24 = get("h24"), fahrenheit = get("fahrenheit"),
             lock = function(name) local bb = State.drawSleep(); bb:writePNG(name); bb:free() end })
-        if not ok then note("native: " .. tostring(err)); return say("The test version could not be set up.\n" .. tostring(err)) end
-        note("native test set up")
+        if not ok then note("native: " .. tostring(err)); return say("The new version could not be set up.\n" .. tostring(err)) end
+        note("native version set up")
         if Device:isKindle() then Native.launch(ROOT); self:leave() else say("Set up in " .. ROOT .. "/bookday") end
     end })
 end
