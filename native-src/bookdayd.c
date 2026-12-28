@@ -36,9 +36,10 @@
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
+static long zone_now(void);
 static void note(const char *s) {
-    FILE *f = fopen(BASE "/report.txt", "a");
-    if (f) { fprintf(f, "%s\n", s); fclose(f); }
+    FILE *f = fopen(BASE "/report.txt", "a"); long t = zone_now() % 86400;
+    if (f) { fprintf(f, "%02ld:%02ld:%02ld %s\n", t / 3600, t / 60 % 60, t % 60, s); fclose(f); }
 }
 
 /* Runs a program without a shell. Returns its first line in out, if asked. */
@@ -321,7 +322,10 @@ static void awake(void) {
     /* An open book stays open. From anywhere else the Kindle wakes in BookDay. */
     if (access(BASE "/no-wake-home", F_OK) && a[0] && !strstr(a, "reader")) {
         locked[1]++; /* the page sees this and turns to Home; the cover stays until it has */
-        if (!strstr(a, "bookday")) { start(APP); note("woke elsewhere, going to BookDay"); }
+        if (!strstr(a, "bookday")) { /* ask twice, because just after waking the answer can be wrong */
+            char m[200]; usleep(1200000); active(a, sizeof a);
+            if (a[0] && !strstr(a, "reader") && !strstr(a, "bookday")) { snprintf(m, sizeof m, "woke in %s, going to BookDay", a); note(m); start(APP); }
+        }
         for (int i = 0; i < 32 && locked[2] != locked[1]; i++) usleep(50000);
     }
     again = 0; shield_down(); note("unlocked");
@@ -514,8 +518,13 @@ static void answer(int c) {
     } else if (!strncmp(q, "GET /wifi/", 10) && (q[10] == '0' || q[10] == '1')) {
         char t[2] = { q[10], 0 }, *a[] = { "lipc-set-prop", "-i", "com.lab126.cmd", "wirelessEnable", t, 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /sync", 9)) { /* the same as Sync in Amazon's own menu */
-        char *a[] = { "lipc-set-prop", "com.lab126.quickactions", "syncAndCheck", "1", 0 }, *b[] = { "lipc-set-prop", "-i", "com.lab126.todo", "scheduleToDo", "1", 0 };
-        int x = run(a, 0, 0), y = x ? run(b, 0, 0) : 0; char t[80]; snprintf(t, sizeof t, "sync: menu %d, direct %d", x, y); note(t); if (y) strcpy(body, "no");
+        char *a[] = { "lipc-set-prop", "-i", "com.lab126.todo", "scheduleToDo", "1", 0 }, *b[] = { "lipc-set-prop", "com.lab126.quickactions", "syncAndCheck", "1", 0 };
+        int x = run(a, 0, 0), y = x ? run(b, 0, 0) : 0; char t[80]; snprintf(t, sizeof t, "sync: direct %d, menu %d", x, y); note(t); if (y) strcpy(body, "no");
+        else if (fork() == 0) { /* note what the Kindle shows in the next half minute */
+            char was[128], is[128], n[300]; close(c); active(was, sizeof was);
+            for (int i = 0; i < 15; i++) { sleep(2); active(is, sizeof is); if (strcmp(is, was)) { snprintf(n, sizeof n, "after sync: %s became %s", was, is); note(n); strcpy(was, is); } }
+            _exit(0);
+        }
     } else if (!strncmp(q, "GET /sleep?", 11)) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /clean", 10) && *locked) { strcpy(body, "no"); /* never wipe the lock picture */

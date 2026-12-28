@@ -5,7 +5,7 @@ B=/mnt/us/bookday
 T=/var/local/mesquite/bookday
 V=/var/local/bookday
 ID=com.bookday.app
-say() { echo "start: $1" >> "$B/report.txt"; }
+say() { echo "$(date +%T) start: $1" >> "$B/report.txt"; }
 app() { lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null; }
 
 [ -f "$B/app/index.html" ] || exit 1
@@ -57,6 +57,10 @@ if [ "$(cat "$V/shown.txt" 2>/dev/null)" != "$(cat "$B/version.txt")" ]; then
             n=0; while [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); case "$(app)" in *bookday*) ;; *) break;; esac; done
             sleep 2;;
         esac
+        # The proper way first, so the Kindle knows the page is closed. By force only if that fails.
+        lipc-set-prop com.lab126.appmgrd stop "app://$ID"
+        n=0; while [ -n "$(ours)" ] && [ $n -lt 8 ]; do sleep 1; n=$((n + 1)); done
+        [ -n "$(ours)" ] && say "closing by force"
         for p in $(ours); do kill "$p"; done
         n=0; while [ -n "$(ours)" ] && [ $n -lt 6 ]; do sleep 1; n=$((n + 1)); done
         for p in $(ours); do kill -9 "$p"; done
@@ -74,4 +78,5 @@ for i in 1 2; do
         case "$(app)" in *bookday*) say "page showing after $n s"; exit 0;; esac
     done
     say "try $i, Kindle is showing $(app)"
+    [ -n "$(ours)" ] && break # still loading: a second start would only give an error
 done
