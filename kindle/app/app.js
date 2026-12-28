@@ -451,7 +451,7 @@
     if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && el(a.id)) { return; } // do not disturb typing
     if (down) { // nothing can work without the helper, so say what to do
       el("scene").innerHTML = "";
-      el("view").innerHTML = '<p class="h">One moment</p><p class="t">BookDay\u2019s helper is not answering. It usually comes back by itself in a minute.</p><div class="gap"></div><p class="t">If it does not, go to Amazon home and tap the BookDay icon in your library. Your books and settings are safe.</p><div class="gap"></div>' + btn("exit", "Amazon home", true);
+      el("view").innerHTML = '<p class="h">One moment</p><p class="t">BookDay\u2019s helper is not answering. It usually comes back by itself in a minute.</p><div class="gap"></div><p class="t">If it does not, go to Amazon home and tap the BookDay icon in your library. Your books and settings are safe.</p><div class="gap"></div>' + btn("exit", "Amazon home", true) + '<div class="gap"></div><p class="s">BookDay ' + esc(D.version || "") + ", " + (navigator.onLine === false ? "offline" : "online") + "</p>";
       return;
     }
     el("scene").innerHTML = view === "home" && S.picture !== false ? '<canvas id="banner"></canvas>' : "";

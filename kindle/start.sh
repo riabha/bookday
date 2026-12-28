@@ -9,6 +9,7 @@ say() { echo "$(date +%T) start: $1" >> "$B/report.txt"; }
 app() { lipc-get-prop com.lab126.appmgrd activeApp 2>/dev/null; }
 
 [ -f "$B/app/index.html" ] || exit 1
+rm -f /tmp/bookday-stuck-*
 tail -n 40 "$B/report.txt" > /tmp/bookday-report 2>/dev/null && cat /tmp/bookday-report > "$B/report.txt"
 say "BookDay $(cat "$B/version.txt" 2>/dev/null), firmware $(sed -n 's/.*\(5\.[0-9.]*\).*/\1/p' /etc/prettyversion.txt 2>/dev/null | head -n 1)"
 
@@ -50,7 +51,13 @@ while ! answers && [ $n -lt 3 ]; do
     pidof bookdayd >/dev/null 2>&1 && { say "the helper did not answer, starting it again"; killall -9 bookdayd 2>/dev/null; sleep 1; }
     "$V/bookdayd"; sleep 1; n=$((n + 1))
 done
-answers || say "the helper did not start"
+if ! answers; then
+    # The Kindle's own firewall may refuse the page's questions to the helper. Allow only that one, inside the Kindle.
+    say "no answer, allowing the inside connection"
+    iptables -I INPUT -i lo -p tcp --dport 8127 -j ACCEPT 2>/dev/null
+    iptables -I INPUT -i lo -p tcp --sport 8127 -j ACCEPT 2>/dev/null
+    answers && say "that helped" || say "the helper still does not answer"
+fi
 
 # The Kindle keeps an app's page in memory. After an update, close the old page so the new one loads.
 # Leave it first: closing the page that is on the screen makes the Kindle show an error.

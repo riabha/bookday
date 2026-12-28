@@ -47,6 +47,7 @@ static void note(const char *s) {
     if (f) { fprintf(f, "%02ld:%02ld:%02ld %s\n", t / 3600, t / 60 % 60, t % 60, s); fclose(f); }
 }
 
+static double patience = 6; /* seconds before a command counts as stuck */
 /* Runs a program without a shell. Returns its first line in out, if asked. */
 static int run(char *const av[], char *out, int n) {
     int st = -1;
@@ -60,7 +61,7 @@ static int run(char *const av[], char *out, int n) {
         execvp(av[0], av); _exit(127);
     }
     close(p[1]);
-    char b[256]; int k, got = 0, late = 0; double limit = now() + 6;
+    char b[256]; int k, got = 0, late = 0; double limit = now() + patience;
     while (c > 0) {
         struct pollfd w = { p[0], POLLIN, 0 }; double left = limit - now();
         k = left > 0 ? poll(&w, 1, (int)(left * 1000) + 1) : 0;
@@ -73,7 +74,11 @@ static int run(char *const av[], char *out, int n) {
     if (out) { out[got] = 0; out[strcspn(out, "\r\n")] = 0; }
     if (c > 0) {
         while (!late && (k = waitpid(c, &st, WNOHANG)) == 0) { if (now() > limit) late = 1; else usleep(2000); }
-        if (late) { char m[160]; kill(c, SIGKILL); waitpid(c, &st, 0); snprintf(m, sizeof m, "stopped a stuck command: %s %s %s", av[0], av[1] ? av[1] : "", av[1] && av[2] ? av[2] : ""); note(m); return -1; }
+        if (late) { char m[160]; kill(c, SIGKILL); waitpid(c, &st, 0); snprintf(m, sizeof m, "stopped a stuck command: %s %s %s", av[0], av[1] ? av[1] : "", av[1] && av[2] ? av[2] : ""); 
+            char seen_it[80]; snprintf(seen_it, sizeof seen_it, "/tmp/bookday-stuck-%.40s", av[0] && av[1] && av[2] ? av[2] : av[0]); /* say it once, not each time */
+            for (char *z = seen_it + 5; *z; z++) if (*z == '/') *z = '_';
+            if (access(seen_it, F_OK)) { FILE *f = fopen(seen_it, "w"); if (f) fclose(f); note(m); }
+            return -1; }
     }
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
@@ -508,6 +513,15 @@ static void answer(int c) {
     /* Only BookDay's own page may ask. A web site in the browser would send its address here. */
     h = strcasestr(q, "\r\nOrigin:");
     if (h && h < end) { h += 9; while (*h == ' ') h++; if (strncmp(h, "null", 4) && strncmp(h, "file:", 5)) { close(c); return; } }
+    /* Questions for the Kindle itself can be slow. Each gets a process of its own, so books and pages never wait for them. */
+    static const char *slow[] = { "state", "light/", "wifi/", "sync", "sleep?", "clean", "app/", "trylock", "grab/" }; int apart = 0;
+    for (unsigned i = 0; i < sizeof slow / sizeof *slow; i++) if (!strncmp(q, "GET /", 5) && !strncmp(q + 5, slow[i], strlen(slow[i]))) apart = 1;
+    if (apart) {
+        pid_t kid = fork();
+        if (kid > 0) { close(c); return; }
+        if (kid == 0) { alarm(60); patience = !strncmp(q, "GET /state", 10) ? 2 : 6; }
+        else apart = 0;
+    }
     if (!strncmp(q, "POST ", 5)) {
         h = strcasestr(q, "\r\nContent-Length:");
         long want = h && h < end ? atol(h + 17) : 0, got = q + n - end; char *d = want > 0 && want <= 6000000 ? malloc(want + 1) : 0;
@@ -535,7 +549,7 @@ static void answer(int c) {
     } else if (!strncmp(q, "GET /sync", 9)) { /* the same as Sync in Amazon's own menu */
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.todo", "scheduleToDo", "1", 0 }, *b[] = { "lipc-set-prop", "com.lab126.quickactions", "syncAndCheck", "1", 0 };
         int x = run(a, 0, 0), y = x ? run(b, 0, 0) : 0; char t[80]; snprintf(t, sizeof t, "sync: direct %d, menu %d", x, y); note(t); if (y) strcpy(body, "no");
-        else if (fork() == 0) { /* note what the Kindle shows in the next half minute */
+        else if (fork() == 0) { alarm(0); /* note what the Kindle shows in the next half minute */
             char was[128], is[128], n[300]; close(c); active(was, sizeof was);
             for (int i = 0; i < 15; i++) { sleep(2); active(is, sizeof is); if (strcmp(is, was)) { snprintf(n, sizeof n, "after sync: %s became %s", was, is); note(n); strcpy(was, is); } }
             _exit(0);
@@ -587,6 +601,7 @@ static void answer(int c) {
     snprintf(r, sizeof r, "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(body), body);
     if (write(c, r, strlen(r)) < 0) {}
     shutdown(c, SHUT_WR); close(c);
+    if (apart) _exit(0);
     if (num > 0 && !open_book(num)) note("book not found");
     if (go_home) start(HOME);
     if (job) { FILE *f = fopen(STATUS, "w"); if (f) { fputs("working", f); fclose(f); } script(job); }
