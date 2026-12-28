@@ -16,10 +16,12 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 
 #ifndef BASE
 #define BASE "/mnt/us/bookday"
@@ -36,6 +38,9 @@
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
+/* Every part says now and then that it is alive. The guard restarts a part that stops or gets stuck. */
+static double *beat; static int me; /* 0 the part that answers the page, 1 the lock part */
+static void alive(void) { if (beat) beat[me] = now(); }
 static long zone_now(void);
 static void note(const char *s) {
     FILE *f = fopen(BASE "/report.txt", "a"); long t = zone_now() % 86400;
@@ -55,12 +60,21 @@ static int run(char *const av[], char *out, int n) {
         execvp(av[0], av); _exit(127);
     }
     close(p[1]);
-    char b[256]; int k, got = 0;
-    while (c > 0 && (k = read(p[0], b, sizeof b)) > 0)
+    char b[256]; int k, got = 0, late = 0; double limit = now() + 6;
+    while (c > 0) {
+        struct pollfd w = { p[0], POLLIN, 0 }; double left = limit - now();
+        k = left > 0 ? poll(&w, 1, (int)(left * 1000) + 1) : 0;
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) { late = 1; break; }
+        if ((k = read(p[0], b, sizeof b)) <= 0) break;
         for (int i = 0; i < k; i++) if (out && got < n - 1) out[got++] = b[i];
+    }
     close(p[0]);
     if (out) { out[got] = 0; out[strcspn(out, "\r\n")] = 0; }
-    if (c > 0) waitpid(c, &st, 0);
+    if (c > 0) {
+        while (!late && (k = waitpid(c, &st, WNOHANG)) == 0) { if (now() > limit) late = 1; else usleep(2000); }
+        if (late) { char m[160]; kill(c, SIGKILL); waitpid(c, &st, 0); snprintf(m, sizeof m, "stopped a stuck command: %s %s %s", av[0], av[1] ? av[1] : "", av[1] && av[2] ? av[2] : ""); note(m); return -1; }
+    }
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
@@ -336,15 +350,16 @@ static void lock_loop(void) {
     static const char *how[] = { "lipc-wait-event -m -s 0", "lipc-wait-event -m" };
     int quick = 0;
     for (int turn = 0;; turn++) {
-        char cmd[200], l[256]; int any = 0; double t = now();
+        char cmd[200], l[256]; int any = 0; double t = now(); alive();
         amazon_lock(access(BASE "/lock-off", F_OK) == 0);
         if (quick < 4) {
             snprintf(cmd, sizeof cmd, "%s com.lab126.powerd goingToScreenSaver,outOfScreenSaver,readyToSuspend,wakeupFromSuspend 2>&1", how[turn % 2]);
             FILE *f = popen(cmd, "r"); char b[512]; int have = 0, fd = f ? fileno(f) : -1;
             while (f) {
+                alive();
                 char *e = memchr(b, '\n', have);
                 if (!e && have < (int)sizeof b - 1) {
-                    struct pollfd p = { fd, POLLIN, 0 }; double w = again ? again - now() : 60;
+                    struct pollfd p = { fd, POLLIN, 0 }; double w = again ? again - now() : 30;
                     int k = poll(&p, 1, w > 0 ? (int)(w * 1000) + 1 : 0);
                     if (k > 0) { int g = read(fd, b + have, sizeof b - 1 - have); if (g <= 0) break; have += g; continue; }
                     if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
@@ -577,6 +592,18 @@ static void answer(int c) {
     if (job) { FILE *f = fopen(STATUS, "w"); if (f) { fputs("working", f); fclose(f); } script(job); }
 }
 
+static void serve(int s) {
+    { char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", "0", 0 }; run(a, 0, 0); } /* an older BookDay may have left it on */
+    for (;;) {
+        alive(); while (waitpid(-1, 0, WNOHANG) > 0) {}
+        struct pollfd p = { s, POLLIN, 0 };
+        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : 30000);
+        if (awake_until > 0 && now() > awake_until) awake_until = 0;
+        if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
+        else if (armed) watch();
+    }
+}
+
 int main(void) {
     int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
     struct sockaddr_in a; memset(&a, 0, sizeof a);
@@ -592,21 +619,27 @@ int main(void) {
     locked = mmap(0, 3 * sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (locked == MAP_FAILED) return 1;
     *locked = 0;
-    { char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", "0", 0 }; run(a, 0, 0); } /* an older BookDay may have left it on */
-    pid_t lk = fork(), gone;
-    if (lk == 0) { close(s); lock_loop(); _exit(0); }
-    pid_t fs = fork();
-    if (fs == 0) { close(s); full_loop(); _exit(0); }
+    beat = mmap(0, 2 * sizeof(double), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (beat == MAP_FAILED) return 1;
     note("helper started");
-    for (;;) {
-        while ((gone = waitpid(-1, 0, WNOHANG)) > 0) if (gone == lk) { /* the lock part must always run */
-            note("the lock part stopped, starting it again"); *locked = 0; sleep(1);
-            if ((lk = fork()) == 0) { close(s); lock_loop(); _exit(0); }
+    static const char *name[] = { "answering", "lock", "full screen" }; pid_t part[3] = { 0, 0, 0 }, gone; double last[3] = { 0, 0, 0 };
+    for (;;) { /* the guard */
+        while ((gone = waitpid(-1, 0, WNOHANG)) > 0) for (int i = 0; i < 3; i++) if (gone == part[i]) part[i] = 0;
+        for (int i = 0; i < 3; i++) {
+            if (part[i] && i < 2 && now() - beat[i] > 90) { char m[80]; snprintf(m, sizeof m, "the %s part was stuck", name[i]); note(m); kill(part[i], SIGKILL); waitpid(part[i], 0, 0); part[i] = 0; }
+            if (part[i] || (last[i] && now() - last[i] < 2)) continue;
+            if (last[i]) { char m[80]; snprintf(m, sizeof m, "starting the %s part again", name[i]); note(m); }
+            if (i == 1) *locked = 0;
+            if (i < 2) beat[i] = now();
+            last[i] = now();
+            if ((part[i] = fork()) == 0) {
+                prctl(PR_SET_PDEATHSIG, SIGKILL); me = i;
+                if (i == 0) serve(s);
+                close(s); if (i == 1) lock_loop(); else { beat = 0; full_loop(); }
+                _exit(0);
+            }
+            if (part[i] < 0) part[i] = 0;
         }
-        struct pollfd p = { s, POLLIN, 0 };
-        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : 60000);
-        if (awake_until > 0 && now() > awake_until) awake_until = 0;
-        if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
-        else if (armed) watch();
+        sleep(2);
     }
 }

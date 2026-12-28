@@ -6,7 +6,7 @@
   // S is kept by the helper in settings.json. The first values come from data.js.
   var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, ink: 0, wakehome: true, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 5, count: true, midnight: true, dash: "board", notes: [], best: 0 };
 
-  var pageW = 0, pageH = 0, unit = 10, tall = false;
+  var down = false, pageW = 0, pageH = 0, unit = 10, tall = false;
   function px(n) { return n > 0 ? Math.max(1, Math.round(n * unit)) : 0; }
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
@@ -449,6 +449,11 @@
   function show() {
     var a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && el(a.id)) { return; } // do not disturb typing
+    if (down) { // nothing can work without the helper, so say what to do
+      el("scene").innerHTML = "";
+      el("view").innerHTML = '<p class="h">One moment</p><p class="t">BookDay\u2019s helper is not answering. It usually comes back by itself in a minute.</p><div class="gap"></div><p class="t">If it does not, go to Amazon home and tap the BookDay icon in your library. Your books and settings are safe.</p><div class="gap"></div>' + btn("exit", "Amazon home", true);
+      return;
+    }
     el("scene").innerHTML = view === "home" && S.picture !== false ? '<canvas id="banner"></canvas>' : "";
     try { el("view").innerHTML = P[view]() + (PARENT[view] ? '<div class="foot">' + (view === "locks" ? '<div class="right">' + btn("see", "See large") + btn("saveface", "Save", true) + "</div>" : "") + btn("back", "\u2039 Back") + "</div>" : ""); if (P[view].after) { P[view].after(); } } catch (e) { note("page_" + view + "_" + e.message); el("view").innerHTML = '<p class="t">This page had a problem. ' + esc(e.message) + "</p>"; }
   }
@@ -578,7 +583,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
     cities: searchCity,
     pick: function (i) { var c = cities[+i]; S.city = c.name; S.lat = c.latitude; S.lon = c.longitude; S.wx = null; cities = null; cityNote = ""; save(); go("timeset"); loadWeather(); },
     update: update,
-    exit: function () { tell("home", function (t) { if (t !== "ok") { try { K.appmgr.start("app://com.lab126.booklet.home"); } catch (e) {} } }); }
+    exit: function () { tell("home", function (t) { if (t !== "ok") { try { K.appmgr.start("com.lab126.booklet.home"); } catch (e) {} } }); }
   };
   document.addEventListener("click", function (e) {
     var t = e.target, a, i;
@@ -625,7 +630,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
     });
   }
   function ink() { document.body.className = (tall ? "tall" : "") + (S.ink ? " ink" + S.ink : ""); }
-  function status(done) { tell("state", function (t) { try { state = JSON.parse(t); } catch (e) {} strip(); if (dropped) { drop(true); } if (done) { done(); } }); }
+  function status(done) { tell("state", function (t) { try { var o = JSON.parse(t); if (o) { state = o; } } catch (e) {} strip(); if (dropped) { drop(true); } if (done) { done(); } }); }
 
   var started = false;
   // Runs when BookDay opens, and again each time it comes back.
@@ -640,13 +645,19 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
   if (K && K.appmgr) { K.appmgr.ongo = shown; }
   window.onresize = fit;
   // After each sleep, turn to Home. The lock screen covers the page until this is done.
-  var sleeps = null;
+  var sleeps = null, asking = false, misses = 0;
   setInterval(function () {
-    if (!started || ms() - opening < 8000) { return; }
+    if (ms() - opening < 8000) { return; }
+    if (asking) { return; }
+    asking = true;
     tell("naps", function (t) {
-      if (t === null || !/^\d+$/.test(t)) { return; }
+      asking = false;
+      if (t === null) { misses++; if (misses === 5) { down = true; show(); } return; }
+      misses = 0;
+      if (down) { down = false; if (loaded) { shown(); show(); } else { begin(5); } }
+      if (!/^\d+$/.test(t)) { return; }
       var slept = sleeps !== null && t !== sleeps; sleeps = t;
-      if (slept) { if (view !== "note") { closeOverlay(); wait(null); go("home"); status(); } tell("turned/" + t); setTimeout(function () { tell("clean"); }, 1200); }
+      if (slept && started) { if (view !== "note") { closeOverlay(); wait(null); go("home"); status(); } tell("turned/" + t); setTimeout(function () { tell("clean"); }, 1200); }
     });
   }, 1000);
   setInterval(fit, 3000); // the Kindle changes the page size a moment after opening

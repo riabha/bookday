@@ -43,9 +43,14 @@ INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$ID','command','
 INSERT OR REPLACE INTO properties(handlerId,name,value) VALUES('$ID','supportedOrientation','U');
 SQL
 
-pidof bookdayd >/dev/null 2>&1 || "$V/bookdayd"
-sleep 1
-pidof bookdayd >/dev/null 2>&1 || say "the helper did not start"
+# The helper must not only be there, it must answer.
+answers() { [ -n "$(curl -s --max-time 4 http://127.0.0.1:8127/naps?1 2>/dev/null)" ]; }
+n=0
+while ! answers && [ $n -lt 3 ]; do
+    pidof bookdayd >/dev/null 2>&1 && { say "the helper did not answer, starting it again"; killall -9 bookdayd 2>/dev/null; sleep 1; }
+    "$V/bookdayd"; sleep 1; n=$((n + 1))
+done
+answers || say "the helper did not start"
 
 # The Kindle keeps an app's page in memory. After an update, close the old page so the new one loads.
 # Leave it first: closing the page that is on the screen makes the Kindle show an error.
