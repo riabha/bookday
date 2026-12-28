@@ -1,3 +1,5 @@
 @font-face { font-family: BD; src: url(BookDaySerif-Regular.ttf); font-weight: normal; }
 @font-face { font-family: BD; src: url(BookDaySerif-Bold.ttf); font-weight: bold; }
+@font-face { font-family: SD; src: url(BookDaySindhi-Regular.ttf); font-weight: normal; }
+@font-face { font-family: SD; src: url(BookDaySindhi-Bold.ttf); font-weight: bold; }
 /* The layout is in style.js. */

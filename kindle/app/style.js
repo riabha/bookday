@@ -2,8 +2,8 @@
 // because the Kindle enlarges small text units and would stretch the page.
 var STYLE = [
   '* { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; -webkit-box-sizing: border-box; box-sizing: border-box; }',
-  'html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: BD, serif; font-size: 3u; overflow: hidden; }',
-  'input { -webkit-user-select: text; font-family: BD, serif; }',
+  'html, body { margin: 0; padding: 0; background: #fff; color: #000; font-family: BD, SD, serif; font-size: 3u; overflow: hidden; }',
+  'input { -webkit-user-select: text; font-family: BD, SD, serif; }',
   'p { margin: 0; }',
   '#strip { position: absolute; left: 0; top: 0; width: 100u; height: 6u; }',
   '#strip p { position: absolute; top: 1.6u; font-size: 2.6u; line-height: 3.4u; }',
@@ -126,7 +126,7 @@ var STYLE = [
   '.huge { font-size: 16u; line-height: 20u; font-weight: bold; }',
   '.hello .b { max-width: 40u; }',
   '.paper { border: 0.25u solid #000; -webkit-border-radius: 1.2u; border-radius: 1.2u; padding: 1.4u; }',
-  '.paper textarea { width: 84u; height: 44u; border: 0; outline: none; background: #fff; font-family: BD, serif; font-size: 3.4u; line-height: 5u; padding: 0; margin: 0; resize: none; -webkit-user-select: text; }',
+  '.paper textarea { width: 84u; height: 44u; border: 0; outline: none; background: #fff; font-family: BD, SD, serif; font-size: 3.4u; line-height: 5u; padding: 0; margin: 0; resize: none; -webkit-user-select: text; }',
   '.board { width: 72u; height: 66u; margin-left: 8u; }',
   '.board div { float: left; width: 16u; height: 15.4u; margin: 0 1.6u 1.2u 0; border: 0.3u solid #000; -webkit-border-radius: 1.2u; border-radius: 1.2u; text-align: center; background: #fff; }',
   '.board div.mid { background: #ddd; }',
@@ -216,5 +216,7 @@ var STYLE = [
   '#wait { border: 0.2u solid #888; -webkit-border-radius: 3u; border-radius: 3u; -webkit-box-shadow: 0.8u 0.8u 0 #c8c8c8; box-shadow: 0.8u 0.8u 0 #c8c8c8; }',
   '#fullbar { border: 0; background: #f0f0f0; }',
   '#fullbar .btn { background: #dcdcdc; }',
-  '#fullbar .btn.on { background: #1a1a1a; }'
+  '#fullbar .btn.on { background: #1a1a1a; }',
+  '.rtl { direction: rtl; unicode-bidi: embed; }',
+  '.w { display: inline-block; direction: ltr; }'
 ].join("\n");

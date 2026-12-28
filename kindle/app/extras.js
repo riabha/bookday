@@ -11,7 +11,7 @@ window.Extras = function (A) {
     for (i = S.notes.length - 1; i >= 0; i--) { l.push(i); }
     if (!l.length) { s += '<p class="t">No notes yet.</p>'; }
     l = A.clip(l, A.isTall() ? 9 : 7);
-    for (i = 0; i < l.length; i++) { s += '<div class="row" data-do="note:' + l[i] + '"><p class="t one">' + esc(S.notes[l[i]].t.split("\n")[0] || "Empty note") + '</p><p class="s">Changed ' + A.ago(S.notes[l[i]].at) + "</p></div>"; }
+    for (i = 0; i < l.length; i++) { s += '<div class="row" data-do="note:' + l[i] + '"><p class="t one">' + A.txt(S.notes[l[i]].t.split("\n")[0] || "Empty note") + '</p><p class="s">Changed ' + A.ago(S.notes[l[i]].at) + "</p></div>"; }
     return s + A.pager();
   };
   P.note = function () { return '<div class="right">' + btn("asknote", "Delete") + btn("savenote", "Save", true) + '</div>' + A.head("Note") + gap + '<div class="paper"><textarea id="note" placeholder="Write here">' + esc(S.notes[open] ? S.notes[open].t : "") + "</textarea></div>"; };
@@ -26,7 +26,7 @@ window.Extras = function (A) {
     for (i = 0; i < q.length; i++) { w = trim(q[i].text.replace(/^[^A-Za-z\u00c0-\u077f]+|[^A-Za-z\u00c0-\u077f]+$/g, "")); if (w && w.indexOf(" ") < 0 && !seen[w.toLowerCase()]) { seen[w.toLowerCase()] = 1; l.push({ w: w, b: q[i].title }); } }
     s = A.head("My words") + '<p class="s">' + l.length + (l.length === 1 ? " word" : " words") + " you highlighted while reading</p>" + gap;
     l = A.clip(l, A.isTall() ? 9 : 7);
-    for (i = 0; i < l.length; i++) { s += '<div class="row"><p class="t">' + esc(l[i].w) + '</p><p class="s one">' + esc(l[i].b) + "</p></div>"; }
+    for (i = 0; i < l.length; i++) { s += '<div class="row"><p class="t">' + A.txt(l[i].w) + '</p><p class="s one">' + A.txt(l[i].b) + "</p></div>"; }
     return s + (l.length ? "" : '<p class="t">Highlight a single word in a book and it will appear here.</p>') + A.pager();
   };
 

@@ -209,13 +209,74 @@ static void amazon_lock(int on) {
     }
 }
 
-static int draw_lock(const char *pic, int flash) {
+/* ---- Pictures ----
+   The Kindle's own drawing tool takes only plain grey PNG files of exactly the screen's size. It reads
+   a colour picture as if it were grey, which stretches it to four times the width. So every picture
+   is turned into a plain grey one first. */
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_ONLY_PNM
+#define STBI_NO_HDR
+#define STBI_NO_LINEAR
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#include "stb_image.h"
+#pragma GCC diagnostic pop
+#define SW 1072
+#define SH 1448
+
+static uint32_t crc_of(uint32_t c, const unsigned char *p, size_t n) { while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ c >> 1 : c >> 1; } return c; }
+static void be32(unsigned char *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
+static void chunk(FILE *f, const char *type, const unsigned char *d, size_t n) {
+    unsigned char h[8], e[4]; be32(h, n); memcpy(h + 4, type, 4);
+    be32(e, ~crc_of(crc_of(~0u, h + 4, 4), d, n)); fwrite(h, 1, 8, f); fwrite(d, 1, n, f); fwrite(e, 1, 4, f);
+}
+/* Writes 8-bit grey dots as a PNG, without packing them. */
+static int write_png(const char *name, const unsigned char *g) {
+    size_t raw = (size_t)SH * (SW + 1), room = raw + raw / 65535 * 5 + 16, n = 0; uint32_t a = 1, b = 0;
+    unsigned char *line = malloc(raw), *z = malloc(room), h[13]; FILE *f = line && z ? fopen(name, "wb") : 0;
+    if (!f) { free(line); free(z); return 0; }
+    for (int y = 0; y < SH; y++) { line[y * (SW + 1)] = 0; memcpy(line + y * (SW + 1) + 1, g + y * SW, SW); }
+    z[n++] = 0x78; z[n++] = 1;
+    for (size_t i = 0; i < raw; i += 65535) { unsigned k = raw - i < 65535 ? raw - i : 65535; z[n++] = i + k >= raw; z[n++] = k; z[n++] = k >> 8; z[n++] = ~k; z[n++] = ~k >> 8; memcpy(z + n, line + i, k); n += k; }
+    for (size_t i = 0; i < raw; i++) { a = (a + line[i]) % 65521; b = (b + a) % 65521; }
+    be32(z + n, b << 16 | a); n += 4;
+    be32(h, SW); be32(h + 4, SH); h[8] = 8; h[9] = h[10] = h[11] = h[12] = 0;
+    fwrite("\x89PNG\r\n\x1a\n", 1, 8, f); chunk(f, "IHDR", h, 13); chunk(f, "IDAT", z, n); chunk(f, "IEND", h, 0);
+    int ok = !ferror(f); ok = !fclose(f) && ok; free(line); free(z); return ok;
+}
+/* Any picture in, one of the screen's size in plain grey out. */
+static int plain_grey(const char *in, const char *out) {
+    int w, h, c, ok = 0; unsigned char *p = stbi_load(in, &w, &h, &c, 4), *g = p ? malloc(SW * SH) : 0;
+    if (g) {
+        for (int y = 0; y < SH; y++) {
+            int y0 = (long long)y * h / SH, y1 = (long long)(y + 1) * h / SH; if (y1 <= y0) y1 = y0 + 1;
+            for (int x = 0; x < SW; x++) {
+                int x0 = (long long)x * w / SW, x1 = (long long)(x + 1) * w / SW, sum = 0, n = 0; if (x1 <= x0) x1 = x0 + 1;
+                for (int j = y0; j < y1 && j < h; j++) for (int i = x0; i < x1 && i < w; i++) { unsigned char *q = p + ((long)j * w + i) * 4; int v = (q[0] * 77 + q[1] * 150 + q[2] * 29) >> 8; sum += (v * q[3] + 255 * (255 - q[3])) / 255; n++; }
+                g[y * SW + x] = n ? sum / n : 255;
+            }
+        }
+        ok = write_png(out, g);
+    }
+    static char last[340]; char m[400]; snprintf(m, sizeof m, "%s was %dx%d, %d colours, %s", strrchr(in, '/') + 1, p ? w : 0, p ? h : 0, p ? c : 0, ok ? "now plain grey" : "could not be read");
+    if (strcmp(m, last)) { note(m); snprintf(last, sizeof last, "%.330s", m); }
+    free(g); if (p) stbi_image_free(p); return ok;
+}
+
+#ifndef GREY
+#define GREY "/tmp/bookday-lock.png"
+#endif
+static int draw_lock(const char *from, int flash) {
+    const char *pic = plain_grey(from, GREY) ? GREY : from;
     static const char *tool[] = { "/var/local/bookday/fbink", BASE "/fbink", ROOT "/libkh/bin/fbink" };
     char arg[320];
     for (int fit = 1; fit >= 0; fit--) for (int i = 0; i < 3; i++) if (access(tool[i], X_OK) == 0) {
         snprintf(arg, sizeof arg, "file=%s%s", pic, fit ? ",w=-1,h=-1" : ""); /* -1: as wide and as high as the screen */
         char *a[] = { (char *)tool[i], "-q", "-g", arg, flash ? "-f" : 0, 0 };
-        if (run(a, 0, 0) == 0) return i + 1 + (fit ? 0 : 10);
+        int k = run(a, 0, 0); if (k == 0) return i + 1 + (fit ? 0 : 10);
+        static int told; if (told++ < 2) { char m[120]; snprintf(m, sizeof m, "fbink %d ended with %d", i + 1, k); note(m); }
     }
     char *b[] = { "/usr/sbin/eips", flash ? "-f" : "-g", flash ? "-g" : (char *)pic, flash ? (char *)pic : 0, 0 };
     return run(b, 0, 0) == 0 ? 9 : 0;
@@ -227,7 +288,7 @@ static void asleep(const char *why) {
     if (*locked) return;
     *locked = 1;
     if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
-    usleep(500000); shield_up(1072, 1448); usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
+    usleep(500000); shield_up(SW, SH, 0xffffff); usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
     int k = draw_lock(pic, 1);
     snprintf(m, sizeof m, "locked (%s), %s %s by %d, cover %s", why, strrchr(pic, '/') + 1, k ? "drawn" : "NOT drawn", k, shield ? "up" : "missing"); note(m);
     sleep(3); if (*locked && k) draw_lock(pic, 0); /* in case something painted late */
@@ -421,7 +482,8 @@ static void answer(int c) {
     } else if (!strncmp(q, "GET /sleep", 10)) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /clean", 10)) {
-        char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 }; run(a, 0, 0);
+        char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 };
+        if (run(a, 0, 0)) { shield_up(SW, SH, 0); usleep(450000); shield_down(); } /* one black blink removes the shadows */
     } else if (sscanf(q, "GET /app/%20[a-z]", m) == 1) {
         static const char *app[][2] = { { "settings", "app://com.lab126.booklet.settings" }, { "store", "app://com.lab126.store" }, { "browser", "app://com.lab126.browser" } };
         strcpy(body, "no");

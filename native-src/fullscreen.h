@@ -95,12 +95,12 @@ again:  sleep(1);
 /* A plain white window above everything while the Kindle is locked. It keeps the bars and other
    apps from painting over the lock picture, and catches stray taps. Uses its own connection. */
 static uint32_t shield;
-static void shield_up(int w, int h) {
+static void shield_up(int w, int h, uint32_t colour) {
     uint32_t id;
     if (xs >= 0) close(xs);
     if (!xconnect()) { xs = -1; shield = 0; return; }
     id = xbase | 1;
-    uint32_t c[10] = { 1 | 10 << 16, id, xroot, 0, (uint32_t)w | (uint32_t)h << 16, 0 | 1 << 16, 0, 1 << 1 | 1 << 9, 0xffffff, 1 };
+    uint32_t c[10] = { 1 | 10 << 16, id, xroot, 0, (uint32_t)w | (uint32_t)h << 16, 0 | 1 << 16, 0, 1 << 1 | 1 << 9, colour, 1 };
     uint32_t m[2] = { 8 | 2 << 16, id }, r[4] = { 12 | 4 << 16, id, 1 << 6, 0 }, f[1] = { 43 | 1 << 16 };
     unsigned char a[32], *d;
     if (xsend(c, 40) && xsend(m, 8) && xsend(r, 16) && xsend(f, 4) && xreply(a, &d) >= 0) { free(d); shield = id; } /* the last request waits until it is done */

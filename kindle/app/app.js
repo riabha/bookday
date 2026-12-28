@@ -4,12 +4,13 @@
   var BOOKS = [], LOG = [], QUOTES = [], loaded = false, helper = null;
   var state = { battery: -1, light: -1, wifi: 0 }, view = "home", page = 0, pages = 1, filter = "All", find = "", detail = null, cities = null, cityNote = "", lastTap = 0;
   // S is kept by the helper in settings.json. The first values come from data.js.
-  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 0, count: true, midnight: true, dash: "board", notes: [], best: 0 };
+  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 5, count: true, midnight: true, dash: "board", notes: [], best: 0 };
 
   var pageW = 0, pageH = 0, unit = 10, tall = false;
   function px(n) { return n > 0 ? Math.max(1, Math.round(n * unit)) : 0; }
   function el(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+  function txt(s) { return Sindhi.html(String(s), esc); } // for words on a page: also joins Sindhi letters
   function ms() { return new Date().getTime(); }
   function two(n) { return (n < 10 ? "0" : "") + n; }
 
@@ -186,9 +187,9 @@
   function btn(act, word, on) { return '<div class="btn' + (on ? " on" : "") + '" data-do="' + act + '"><span>' + esc(word) + "</span></div>"; }
   function pic(b, act) {
     var mark = S.done[b.key] ? "Read" : S.fav[b.key] ? "\u2665" : "";
-    return '<div class="pic" data-do="' + act + '">' + (b.cover ? '<img src="' + esc(b.cover) + '">' : '<div class="made m' + (b.title.length + b.title.charCodeAt(0)) % 4 + '"><p>' + esc(b.title) + "</p></div>") + (mark ? "<i><span>" + mark + "</span></i>" : "") + "</div>";
+    return '<div class="pic" data-do="' + act + '">' + (b.cover ? '<img src="' + esc(b.cover) + '">' : '<div class="made m' + (b.title.length + b.title.charCodeAt(0)) % 4 + '"><p>' + txt(b.title) + "</p></div>") + (mark ? "<i><span>" + mark + "</span></i>" : "") + "</div>";
   }
-  function book(b, i, last) { return '<div class="book' + (last ? " last" : "") + '">' + pic(b, "open:" + b.n) + '<div class="name" data-do="detail:' + b.n + '"><p>' + esc(b.title) + "</p></div></div>"; }
+  function book(b, i, last) { return '<div class="book' + (last ? " last" : "") + '">' + pic(b, "open:" + b.n) + '<div class="name" data-do="detail:' + b.n + '"><p>' + txt(b.title) + "</p></div></div>"; }
   // The slider under a list: arrows, and one box for each page. Swiping works too.
   function pager() {
     var s, i, w;
@@ -206,11 +207,11 @@
   var P = {};
   P.home = function () {
     var t = local(secs()), w = weather(), b = BOOKS[0], s, i, r = stats();
-    s = '<div class="hero">' + (S.newer && S.newer !== D.version ? '<div class="right">' + btn("update", "Update " + S.newer) + "</div>" : "") + (S.name ? '<div class="right hello"><p class="t">' + greeting() + '</p><p class="b">' + esc(S.name) + "</p></div>" : "") + '<p class="a" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (!S.showWeather ? "&nbsp;" : w ? esc(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : esc(S.city)) + "</p></div>";
+    s = '<div class="hero">' + (S.newer && S.newer !== D.version ? '<div class="right">' + btn("update", "Update " + S.newer) + "</div>" : "") + (S.name ? '<div class="right hello"><p class="t">' + greeting() + '</p><p class="b">' + txt(S.name) + "</p></div>" : "") + '<p class="a" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (!S.showWeather ? "&nbsp;" : w ? txt(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : txt(S.city)) + "</p></div>";
     if (!b) { return s + '<p class="t">' + (helper === null ? "Loading your books\u2026" : helper ? "No books found." : "The books did not load. Close BookDay and open it again.") + "</p>"; }
     i = readFor(b.key);
-    s += '<div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="s">' + (b.opened ? "Continue reading" : "Start reading") + '</p><div class="two"><p class="b">' + esc(b.title) + '</p></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) + (i >= 60 ? ", " + minutes(i) + " so far" : "") : "Not opened yet") + '</p><div class="gap"></div>' + btn("open:" + b.n, b.opened ? "Continue" : "Open", true) + btn("detail:" + b.n, "Details") + '</div></div><div class="gap"></div>' + (S.showGoal ? goal(r) + '<div class="gap"></div>' : "");
-    if (S.showTodo && (tall || !S.showGoal || !S.showRecent)) { i = open2do(); if (i.length) { s += '<div data-do="go:todo"><p class="s one">To do: ' + esc(i[0].t) + (i.length > 1 ? ", and " + (i.length - 1) + " more" : "") + '</p></div><div class="gap"></div>'; } }
+    s += '<div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="s">' + (b.opened ? "Continue reading" : "Start reading") + '</p><div class="two"><p class="b">' + txt(b.title) + '</p></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) + (i >= 60 ? ", " + minutes(i) + " so far" : "") : "Not opened yet") + '</p><div class="gap"></div>' + btn("open:" + b.n, b.opened ? "Continue" : "Open", true) + btn("detail:" + b.n, "Details") + '</div></div><div class="gap"></div>' + (S.showGoal ? goal(r) + '<div class="gap"></div>' : "");
+    if (S.showTodo && (tall || !S.showGoal || !S.showRecent)) { i = open2do(); if (i.length) { s += '<div data-do="go:todo"><p class="s one">To do: ' + txt(i[0].t) + (i.length > 1 ? ", and " + (i.length - 1) + " more" : "") + '</p></div><div class="gap"></div>'; } }
     if (!S.showRecent) { return s; }
     for (i = 1; i < 5 && i < BOOKS.length; i++) { s += tall ? book(BOOKS[i], i, i === 4) : '<div class="book' + (i === 4 ? " last" : "") + '">' + pic(BOOKS[i], "open:" + BOOKS[i].n) + "</div>"; }
     return s;
@@ -228,7 +229,7 @@
     if (S.sort === "Title") { l.sort(function (x, y) { return x.title < y.title ? -1 : x.title > y.title ? 1 : 0; }); } else if (S.sort === "Newest") { l.sort(function (x, y) { return y.added - x.added; }); }
     b = l.length; l = clip(l, S.list ? (tall ? 9 : 6) : 8);
     for (i = 0; i < l.length; i++) {
-      s += S.list ? '<div class="row" data-do="open:' + l[i].n + '"><p class="t one short">' + esc(l[i].title) + '</p><p class="s">' + (l[i].opened ? "Opened " + ago(l[i].opened) : "Not opened yet") + (S.done[l[i].key] ? ", finished" : "") + '</p><div class="val">' + btn("detail:" + l[i].n, "Details") + "</div></div>" : book(l[i], i, i % 4 === 3) + (i === 3 ? '<div class="clear"></div>' : "");
+      s += S.list ? '<div class="row" data-do="open:' + l[i].n + '"><p class="t one short">' + txt(l[i].title) + '</p><p class="s">' + (l[i].opened ? "Opened " + ago(l[i].opened) : "Not opened yet") + (S.done[l[i].key] ? ", finished" : "") + '</p><div class="val">' + btn("detail:" + l[i].n, "Details") + "</div></div>" : book(l[i], i, i % 4 === 3) + (i === 3 ? '<div class="clear"></div>' : "");
     }
     if (!b) { s += '<p class="t">' + (f ? "No title has \u201c" + esc(find) + "\u201d." : filter === "Favourites" ? "Tap a book\u2019s name, then Add to favourites." : filter === "Finished" ? "Tap a book\u2019s name, then Mark as finished." : "Nothing here yet.") + "</p>"; }
     return s.replace('<span id="turn"></span>', '<span class="s">' + b + (b === 1 ? " book" : " books") + "</span>&nbsp; " + btn("flip:list", S.list ? "Covers" : "List")) + pager();
@@ -236,7 +237,7 @@
   P.detail = function () {
     var b = detail, i = readFor(b.key), n = 0, j;
     for (j = 0; j < QUOTES.length; j++) { if (QUOTES[j].title === b.title) { n++; } }
-    return '<div class="gap"></div><div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="b">' + esc(b.title) + '</p><div class="gap"></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) : "Not opened from BookDay yet") + '</p><p class="s">' + (i ? "Read for " + minutes(i) : "No reading time yet") + '</p><p class="s">Added ' + ago(b.added) + "</p>" + (n ? '<p class="s">' + n + (n === 1 ? " highlight" : " highlights") + "</p>" : "") + '</div></div><div class="gap"></div><div class="gap"></div>' +
+    return '<div class="gap"></div><div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="b">' + txt(b.title) + '</p><div class="gap"></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) : "Not opened from BookDay yet") + '</p><p class="s">' + (i ? "Read for " + minutes(i) : "No reading time yet") + '</p><p class="s">Added ' + ago(b.added) + "</p>" + (n ? '<p class="s">' + n + (n === 1 ? " highlight" : " highlights") + "</p>" : "") + '</div></div><div class="gap"></div><div class="gap"></div>' +
       btn("open:" + b.n, "Open", true) + btn("fav", S.fav[b.key] ? "Remove from favourites" : "Add to favourites") + '<div class="gap"></div>' + btn("done", S.done[b.key] ? "Mark as not finished" : "Mark as finished");
   };
   P.today = function () {
@@ -247,13 +248,13 @@
     for (i = 0; i < 7; i++) { most = Math.max(most, r.days[i].min); }
     for (i = 0; i < 7; i++) { s += '<div><b class="' + (i === 6 ? "on" : "") + '" style="height:' + px(Math.max(0.3, r.days[i].min / most * 12)) + 'px"></b><p>' + r.days[i].day.substr(0, 3) + "</p></div>"; }
     s += '</div><p class="s">' + r.week + " minutes in 7 days, " + minutes(r.all) + ' in all</p><div class="line"></div>';
-    s += q ? '<p class="quote">\u201c' + esc(q.text.length > 230 ? q.text.substr(0, 230) + "\u2026" : q.text) + '\u201d</p><p class="s">' + esc(q.title) + '</p><div class="gap"></div>' : '<p class="s">Highlight a line in a book and it will appear here.</p><div class="gap"></div>';
+    s += q ? '<p class="quote">\u201c' + txt(q.text.length > 230 ? q.text.substr(0, 230) + "\u2026" : q.text) + '\u201d</p><p class="s">' + txt(q.title) + '</p><div class="gap"></div>' : '<p class="s">Highlight a line in a book and it will appear here.</p><div class="gap"></div>';
     return s + (QUOTES.length ? btn("go:quotes", "All highlights") : "") + btn("go:todo", open2do().length ? "To do: " + open2do().length : "To do") + btn("go:calendar", "Calendar");
   };
   P.quotes = function () {
     var l, i, s = '<p class="h">Highlights</p>', q;
     l = clip(QUOTES, tall ? 6 : 4);
-    for (i = 0; i < l.length; i++) { q = l[i]; s += '<div class="line"></div><p class="t">' + esc(q.text.length > 150 ? q.text.substr(0, 150) + "\u2026" : q.text) + '</p><p class="s one">' + esc(q.title) + "</p>"; }
+    for (i = 0; i < l.length; i++) { q = l[i]; s += '<div class="line"></div><p class="t">' + txt(q.text.length > 150 ? q.text.substr(0, 150) + "\u2026" : q.text) + '</p><p class="s one">' + txt(q.title) + "</p>"; }
     return s + pager();
   };
   function row(name, about, val) { return '<div class="row"><p class="t">' + name + '</p><p class="s">' + about + '</p><div class="val">' + val + "</div></div>"; }
@@ -280,7 +281,7 @@
   P.settings = function () {
     var s = '<p class="h">Settings</p>', i, g;
     shownGroups = clip(GROUPS, tall ? 11 : 8);
-    for (i = 0; i < shownGroups.length; i++) { g = shownGroups[i]; s += '<div class="row" data-do="go:' + g[0] + '"><canvas class="ico" id="set' + i + '"></canvas><div class="in"><p class="t">' + g[2] + '</p><p class="s one">' + esc(g[3]()) + '</p></div><div class="val"><p class="b">\u203a</p></div></div>'; }
+    for (i = 0; i < shownGroups.length; i++) { g = shownGroups[i]; s += '<div class="row" data-do="go:' + g[0] + '"><canvas class="ico" id="set' + i + '"></canvas><div class="in"><p class="t">' + g[2] + '</p><p class="s one">' + txt(g[3]()) + '</p></div><div class="val"><p class="b">\u203a</p></div></div>'; }
     return s + pager();
   };
   P.settings.after = function () { var i; for (i = 0; i < shownGroups.length; i++) { glyph(el("set" + i), shownGroups[i][1], false); } };
@@ -322,7 +323,7 @@
   P.weather = function () {
     var w = weather(), s = '<div class="right">' + btn("weather", "Load now") + '</div><p class="h">Weather</p>', i, d;
     if (!w) { return s + '<div class="gap"></div><p class="t">' + (S.lat === undefined ? "Choose your city first." : "Turn on Wi-Fi, then tap Load now.") + '</p><div class="gap"></div>' + btn("go:city", "City"); }
-    s += '<p class="s">' + esc(S.city) + '</p><p class="a">' + w.temp + '\u00b0</p><p class="t">' + w.sky + ". Sunrise " + w.rise + ", sunset " + w.set + '</p><div class="gap"></div>';
+    s += '<p class="s">' + txt(S.city) + '</p><p class="a">' + w.temp + '\u00b0</p><p class="t">' + w.sky + ". Sunrise " + w.rise + ", sunset " + w.set + '</p><div class="gap"></div>';
     for (i = 0; i < Math.min(w.days.length, tall ? 7 : 5); i++) { d = w.days[i]; s += row(i ? d.day : "Today", d.sky, '<p class="b">' + d.high + "\u00b0&nbsp; <span style=\"color:#777\">" + d.low + "\u00b0</span></p>"); }
     return s;
   };
@@ -331,7 +332,7 @@
     for (i = 0; i < S.todo.length; i++) { if (!S.todo[i].d) { l.push(i); } } for (i = 0; i < S.todo.length; i++) { if (S.todo[i].d) { l.push(i); } }
     if (!l.length) { s += '<p class="t">Nothing to do. Add something above.</p>'; }
     l = clip(l, tall ? 9 : 7);
-    for (i = 0; i < l.length; i++) { k = S.todo[l[i]]; s += '<div class="row thin"><div class="tick' + (k.d ? " on" : "") + '" data-do="tick:' + l[i] + '"><p>' + (k.d ? "\u2713" : "&nbsp;") + '</p></div><div class="in" data-do="tick:' + l[i] + '"><p class="t one"' + (k.d ? ' style="color:#777"' : "") + ">" + esc(k.t) + '</p></div><div class="val">' + (k.d ? btn("deltodo:" + l[i], "Remove") : "") + "</div></div>"; }
+    for (i = 0; i < l.length; i++) { k = S.todo[l[i]]; s += '<div class="row thin"><div class="tick' + (k.d ? " on" : "") + '" data-do="tick:' + l[i] + '"><p>' + (k.d ? "\u2713" : "&nbsp;") + '</p></div><div class="in" data-do="tick:' + l[i] + '"><p class="t one"' + (k.d ? ' style="color:#777"' : "") + ">" + txt(k.t) + '</p></div><div class="val">' + (k.d ? btn("deltodo:" + l[i], "Remove") : "") + "</div></div>"; }
     return s + pager();
   };
   var sum = "", KEYS = ["C", "(", ")", "\u00f7", "7", "8", "9", "\u00d7", "4", "5", "6", "\u2212", "1", "2", "3", "+", "0", ".", "\u232b", "="];
@@ -423,7 +424,7 @@
     }
     g.moveTo(38, 12); g.lineTo(14, 12); g.lineTo(14, 60); g.lineTo(38, 60); g.moveTo(28, 36); g.lineTo(60, 36); g.moveTo(49, 25); g.lineTo(60, 36); g.lineTo(49, 47); g.stroke();
   }
-  var Extra = window.Extras({ S: S, P: P, el: el, esc: esc, btn: btn, row: row, head: head, px: px, clip: clip, pager: pager, show: function () { show(); }, go: function (v) { go(v); }, save: save, say: say, tell: tell, isTall: function () { return tall; }, secs: secs, dayNumber: dayNumber, ago: ago, quotes: function () { return QUOTES; }, books: function () { return BOOKS; }, view: function () { return view; }, open: function (b) { detail = b; go("detail"); } });
+  var Extra = window.Extras({ S: S, P: P, el: el, esc: esc, btn: btn, row: row, head: head, px: px, clip: clip, pager: pager, show: function () { show(); }, go: function (v) { go(v); }, save: save, say: say, tell: tell, isTall: function () { return tall; }, txt: txt, secs: secs, dayNumber: dayNumber, ago: ago, quotes: function () { return QUOTES; }, books: function () { return BOOKS; }, view: function () { return view; }, open: function (b) { detail = b; go("detail"); } });
   function drop(on) {
     var d = el("drop"), h = el("shade"), t = local(secs()), w = weather(), s, i, b = BOOKS[0];
     dropped = on;
@@ -437,7 +438,7 @@
       for (i = 1; i <= 24; i++) { s += '<div class="cell' + (i <= state.light ? " on" : "") + '" data-do="lightat:' + i + '"></div>'; }
       s += '<div class="btn plus" data-do="light:1"><span>+</span></div></div>';
     }
-    if (b) { s += '<div class="gap"></div><div class="right">' + btn("open:" + b.n, "Continue") + '</div><p class="s">' + (b.opened ? "Reading now" : "Next book") + '</p><p class="t one" style="width:' + px(62) + 'px">' + esc(b.title) + "</p>"; }
+    if (b) { s += '<div class="gap"></div><div class="right">' + btn("open:" + b.n, "Continue") + '</div><p class="s">' + (b.opened ? "Reading now" : "Next book") + '</p><p class="t one" style="width:' + px(62) + 'px">' + txt(b.title) + "</p>"; }
     d.innerHTML = s + '<div class="close" data-do="undrop"><div></div></div>';
     for (i = 0; i < 8; i++) { glyph(el("tile" + i), TILES[i][0], i === 0 && state.wifi); }
   }
@@ -637,6 +638,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
       if (!S.fav) { S.fav = {}; } if (!S.done) { S.done = {}; } if (!S.todo) { S.todo = []; } if (!S.notes) { S.notes = []; }
       loaded = t !== null; started = true; if (S.start && S.start !== "home") { go(S.start); } shown(); show();
       if (loaded && D.version && S.version !== D.version) {
+        if (S.version && S.version < "1.9" && !S.clean) { S.clean = 5; }
         if (S.version) { say("BookDay is now " + D.version, 3000); }
         S.version = D.version; S.newer = ""; save();
         // A new version may draw the lock screen differently, so make it again at the right size.

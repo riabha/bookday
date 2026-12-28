@@ -2,25 +2,25 @@
 var Screens = (function () {
   var W = 1072, H = 1448;
   function text(g, s, x, y, size, o) {
-    var room, least; s = String(s);
+    var room, least, seen; s = String(s);
     o = o || {};
-    g.font = (o.bold ? "bold " : "") + size + "px BD, serif";
+    g.font = (o.bold ? "bold " : "") + size + "px BD, SD, serif";
     g.fillStyle = o.color || "#000"; g.textAlign = o.align || "left"; g.textBaseline = "alphabetic";
     // Never past the edge: the Kindle may use a wider letter than expected.
     room = (o.align === "right" ? x : o.align === "center" ? 2 * Math.min(x, W - x) : W - x) - (o.align === "center" ? 80 : 40);
     if (o.width) { room = Math.min(room, o.width); }
-    least = size * 0.62;
-    while (size > least && g.measureText(s).width > room) { size = Math.floor(Math.max(least, Math.min(size - 1, size * room / g.measureText(s).width))); g.font = (o.bold ? "bold " : "") + size + "px BD, serif"; }
-    if (g.measureText(s).width > room) { while (s.length > 2 && g.measureText(s + "\u2026").width > room) { s = s.substr(0, s.length - 1); } s = s.replace(/ $/, "") + "\u2026"; }
-    g.fillText(s, x, y);
+    least = size * 0.62; seen = Sindhi.line(s);
+    while (size > least && g.measureText(seen).width > room) { size = Math.floor(Math.max(least, Math.min(size - 1, size * room / g.measureText(seen).width))); g.font = (o.bold ? "bold " : "") + size + "px BD, SD, serif"; }
+    if (g.measureText(seen).width > room) { while (s.length > 2 && g.measureText(Sindhi.line(s + "\u2026")).width > room) { s = s.substr(0, s.length - 1); } seen = Sindhi.line(s.replace(/ $/, "") + "\u2026"); }
+    g.fillText(seen, x, y);
   }
   // Splits words over lines and returns the lines.
   function wrap(g, s, size, width, bold) {
     var words = s.split(/\s+/), out = [], line = "", i, t;
-    g.font = (bold ? "bold " : "") + size + "px BD, serif";
+    g.font = (bold ? "bold " : "") + size + "px BD, SD, serif";
     for (i = 0; i < words.length; i++) {
       t = line ? line + " " + words[i] : words[i];
-      if (g.measureText(t).width > width && line) { out.push(line); line = words[i]; } else { line = t; }
+      if (g.measureText(Sindhi.line(t)).width > width && line) { out.push(line); line = words[i]; } else { line = t; }
     }
     if (line) { out.push(line); }
     return out;
