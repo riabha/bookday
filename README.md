@@ -16,7 +16,7 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 - **Today:** weather, reading time, a daily goal, days in a row and a line from your own highlights
 - **Lock screens:** fifteen choices, such as Calendar, Weather week, Highlight, City, River, Year in dots and To do. Tap one and save it.
 - **Dashboard:** a screen that stays on, with clocks, a family board and all the lock screens
-- **Drop-down menu:** tap or swipe down at the top for light, Wi-Fi, sleep, clean screen, search, lock screen, Kindle settings and exit
+- **Drop-down menu:** tap or swipe down at the top for light, Wi-Fi, aeroplane mode, Amazon sync, sleep, clean screen, lock screen, Kindle settings and Amazon home
 - **Full screen:** Amazon's bar is hidden in BookDay, and can be turned back on
 - **Settings:** Wi-Fi, display and light, lock screen, dashboard, home page, reading, date, time and city, battery and storage, privacy, system and updates, help
 

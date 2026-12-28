@@ -287,8 +287,8 @@ static void asleep(const char *why) {
     char m[400]; const char *pic = lock_file();
     if (*locked) return;
     *locked = 1;
-    if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
-    usleep(500000); shield_up(SW, SH, 0xffffff); usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
+    if (access(pic, R_OK)) { locked[1]++; note("locked, Amazon's own picture"); return; }
+    usleep(500000); shield_up(SW, SH, 0xffffff); locked[1]++; /* the page sees this and turns to Home behind the cover */ usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
     int k = draw_lock(pic, 1);
     snprintf(m, sizeof m, "locked (%s), %s %s by %d, cover %s", why, strrchr(pic, '/') + 1, k ? "drawn" : "NOT drawn", k, shield ? "up" : "missing"); note(m);
     sleep(3); if (*locked && k) draw_lock(pic, 0); /* in case something painted late */
@@ -305,7 +305,14 @@ static void new_day(void) {
     if (!*locked || !strcmp(pic, drawn) || access(pic, R_OK)) return;
     snprintf(drawn, sizeof drawn, "%s", pic); note(draw_lock(pic, 1) ? "new day drawn" : "new day NOT drawn");
 }
-static void awake(void) { if (*locked) { *locked = 0; shield_down(); note("unlocked"); } }
+static void awake(void) {
+    char a[128];
+    if (!*locked) return;
+    *locked = 0; active(a, sizeof a);
+    /* An open book stays open. From anywhere else the Kindle wakes in BookDay. */
+    if (access(BASE "/no-wake-home", F_OK) && a[0] && !strstr(a, "reader") && !strstr(a, "bookday")) { start(APP); note("woke elsewhere, going to BookDay"); }
+    shield_down(); note("unlocked");
+}
 
 /* Waits for the Kindle to lock and unlock. */
 static void lock_loop(void) {
@@ -479,7 +486,10 @@ static void answer(int c) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "flIntensity", t, 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /wifi/", 10) && (q[10] == '0' || q[10] == '1')) {
         char t[2] = { q[10], 0 }, *a[] = { "lipc-set-prop", "-i", "com.lab126.cmd", "wirelessEnable", t, 0 }; run(a, 0, 0);
-    } else if (!strncmp(q, "GET /sleep", 10)) {
+    } else if (!strncmp(q, "GET /sync", 9)) { /* the same as Sync in Amazon's own menu */
+        char *a[] = { "lipc-set-prop", "com.lab126.quickactions", "syncAndCheck", "1", 0 }, *b[] = { "lipc-set-prop", "-i", "com.lab126.todo", "scheduleToDo", "1", 0 };
+        int x = run(a, 0, 0), y = x ? run(b, 0, 0) : 0; char t[80]; snprintf(t, sizeof t, "sync: menu %d, direct %d", x, y); note(t); if (y) strcpy(body, "no");
+    } else if (!strncmp(q, "GET /sleep?", 11)) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /clean", 10)) {
         char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 };
@@ -500,6 +510,8 @@ static void answer(int c) {
     else if (!strncmp(q, "GET /awake/", 11)) keep_awake(q[11] == '1');
     else if (!strncmp(q, "GET /trylock", 12)) { const char *pic = lock_file(); if (access(pic, R_OK)) strcpy(body, "no"); else { int k = draw_lock(pic, 1); char t[80]; snprintf(t, sizeof t, "try picture by %d", k); note(t); if (!k) strcpy(body, "no"); } }
     else if (!strncmp(q, "GET /full/", 10)) { if (q[10] == '0') put_file(FULL_OFF, "off\n", 4); else unlink(FULL_OFF); }
+    else if (!strncmp(q, "GET /wakehome/", 14)) { if (q[14] == '0') put_file(BASE "/no-wake-home", "1\n", 2); else unlink(BASE "/no-wake-home"); }
+    else if (!strncmp(q, "GET /naps", 9)) snprintf(body, sizeof body, "%d", locked[1]);
     else if (!strncmp(q, "GET /state", 10)) {
         char b[32], l[32], w[40], *f[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }, on[16], *g[] = { "lipc-get-prop", "com.lab126.cmd", "wirelessEnable", 0 }; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
         run(a, b, sizeof b); run(e, l, sizeof l); run(f, w, sizeof w); run(g, on, sizeof on);
@@ -539,7 +551,7 @@ int main(void) {
     setsid(); if (chdir("/")) {}
     signal(SIGPIPE, SIG_IGN); signal(SIGHUP, SIG_IGN);
     int z = open("/dev/null", O_RDWR); dup2(z, 0); dup2(z, 1); dup2(z, 2);
-    locked = mmap(0, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    locked = mmap(0, 2 * sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (locked == MAP_FAILED) return 1;
     *locked = 0;
     if (fork() == 0) { close(s); lock_loop(); _exit(0); }

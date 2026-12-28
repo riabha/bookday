@@ -218,5 +218,8 @@ var STYLE = [
   '#fullbar .btn { background: #dcdcdc; }',
   '#fullbar .btn.on { background: #1a1a1a; }',
   '.rtl { direction: rtl; unicode-bidi: embed; }',
-  '.w { display: inline-block; direction: ltr; }'
+  '.w { display: inline-block; direction: ltr; }',
+  '.ink1 .s, .ink2 .s, .ink1 .cal .hd p, .ink2 .cal .hd p { color: #000; }',
+  '.ink1 p, .ink1 span { -webkit-text-stroke: 0.4px; }',
+  '.ink2 p, .ink2 span { -webkit-text-stroke: 1px; }'
 ].join("\n");

@@ -4,7 +4,7 @@
   var BOOKS = [], LOG = [], QUOTES = [], loaded = false, helper = null;
   var state = { battery: -1, light: -1, wifi: 0 }, view = "home", page = 0, pages = 1, filter = "All", find = "", detail = null, cities = null, cityNote = "", lastTap = 0;
   // S is kept by the helper in settings.json. The first values come from data.js.
-  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 5, count: true, midnight: true, dash: "board", notes: [], best: 0 };
+  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, ink: 0, wakehome: true, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 5, count: true, midnight: true, dash: "board", notes: [], best: 0 };
 
   var pageW = 0, pageH = 0, unit = 10, tall = false;
   function px(n) { return n > 0 ? Math.max(1, Math.round(n * unit)) : 0; }
@@ -286,12 +286,12 @@
   };
   P.settings.after = function () { var i; for (i = 0; i < shownGroups.length; i++) { glyph(el("set" + i), shownGroups[i][1], false); } };
   function cycle(key, list, names, name, about) { var i = list.indexOf(S[key]); return row(name, about, btn("cycle:" + key, names[i < 0 ? 0 : i])); }
-  var CYCLES = { clean: [0, 5, 10, 20], start: ["home", "books", "apps", "today"] };
+  var CYCLES = { ink: [0, 1, 2], clean: [0, 5, 10, 20], start: ["home", "books", "apps", "today"] };
   P.dashset = function () { return head("Dashboard") + row("Screen", "Clocks, weather, tasks and more", btn("go:boards", "Choose")) + row("Open now", "Stays on until you tap Back", btn("dash:" + S.dash, "Open")) + '<div class="gap"></div><p class="s">The dashboard keeps the Kindle awake, so use the charger for long times. The clock changes every minute. If you leave BookDay, the Kindle sleeps as usual again.</p>'; };
   P.privacy = function () { return head("Privacy") + flip("count", "Count reading time", "For your goal and My reading") + row("Reading history", "Minutes read on each day", btn("askforget:reading", "Clear")) + row("Last opened books", "Used by Home and Recent", btn("askforget:opened", "Clear")) + '<div class="gap"></div><p class="s">Everything stays on this Kindle. Only your city\u2019s position is sent, to get the weather.</p>'; };
-  P.network = function () { return head("Wi-Fi") + row("Wi-Fi", state.wifi === 2 ? "Connected" : state.wifi ? "On, not connected" : "Off", '<div class="switch' + (state.wifi ? " on" : "") + '" data-do="tile:wifi"><div></div></div>') + row("Choose a network", "Opens the Kindle\u2019s own settings", btn("app:settings", "Open")) + row("Weather", S.wx ? "Last loaded " + ago(S.wx.at) + " at " + clockAt(S.wx.at) : "Not loaded yet", btn("weather", "Load now")); };
-  P.display = function () { return head("Display and light") + (state.light >= 0 ? row("Light", state.light + " of 24", btn("light:-2", "\u2212") + btn("light:2", "+")) : "") + flip("full", "Full screen", "Hides Amazon\u2019s bar at the top") + flip("list", "Books as a list", "Titles in place of covers") + row("Clean screen", "Removes shadows of old pages", btn("tile:clean", "Clean")) + cycle("clean", CYCLES.clean, ["Off", "Every 5 pages", "Every 10 pages", "Every 20 pages"], "Clean by itself", "While you move around BookDay") + cycle("start", CYCLES.start, ["Home", "Books", "Apps", "Today"], "Start with", "The first page you see"); };
-  P.lockset = function () { return head("Lock screen") + row("Picture", "What you see when the Kindle sleeps", btn("go:locks", lockName())) + row("Use Amazon\u2019s own", "Switches BookDay\u2019s lock screen off", '<div class="switch' + (S.lock === "off" ? " on" : "") + '" data-do="lock:' + (S.lock === "off" ? "calendar" : "off") + '"><div></div></div>') + row("Try it", "Shows the picture for a few seconds", btn("trylock", "Show")) + row("Save again", "With today\u2019s weather and reading", btn("redraw", "Save")) + flip("midnight", "New date at midnight", "Wakes for a moment to change the picture") + row("Lock now", "Puts the Kindle to sleep", btn("tile:sleep", "Sleep")); };
+  P.network = function () { return head("Wi-Fi") + row("Wi-Fi", state.wifi === 2 ? "Connected" : state.wifi ? "On, not connected" : "Off", '<div class="switch' + (state.wifi ? " on" : "") + '" data-do="tile:wifi"><div></div></div>') + row("Sync with Amazon", "New books, reading places and highlights", btn("tile:sync", "Sync")) + row("Choose a network", "Opens the Kindle\u2019s own settings", btn("app:settings", "Open")) + row("Weather", S.wx ? "Last loaded " + ago(S.wx.at) + " at " + clockAt(S.wx.at) : "Not loaded yet", btn("weather", "Load now")); };
+  P.display = function () { return head("Display and light") + (state.light >= 0 ? row("Light", state.light + " of 24", btn("light:-2", "\u2212") + btn("light:2", "+")) : "") + cycle("ink", CYCLES.ink, ["Normal", "Dark", "Extra dark"], "Text darkness", "How black the words in BookDay are") + flip("full", "Full screen", "Hides Amazon\u2019s bar at the top") + flip("list", "Books as a list", "Titles in place of covers") + row("Clean screen", "Removes shadows of old pages", btn("tile:clean", "Clean")) + cycle("clean", CYCLES.clean, ["Off", "Every 5 pages", "Every 10 pages", "Every 20 pages"], "Clean by itself", "While you move around BookDay") + cycle("start", CYCLES.start, ["Home", "Books", "Apps", "Today"], "Start with", "The first page you see"); };
+  P.lockset = function () { return head("Lock screen") + row("Picture", "What you see when the Kindle sleeps", btn("go:locks", lockName())) + row("Use Amazon\u2019s own", "Switches BookDay\u2019s lock screen off", '<div class="switch' + (S.lock === "off" ? " on" : "") + '" data-do="lock:' + (S.lock === "off" ? "calendar" : "off") + '"><div></div></div>') + row("Try it", "Shows the picture for a few seconds", btn("trylock", "Show")) + row("Save again", "With today\u2019s weather and reading", btn("redraw", "Save")) + flip("midnight", "New date at midnight", "Wakes for a moment to change the picture") + flip("wakehome", "Wake up at Home", "An open book stays open") + row("Lock now", "Puts the Kindle to sleep", btn("tile:sleep", "Sleep")); };
   P.homeset = function () { return head("Home page") + row("Your name", "For a greeting on Home", btn("askname", S.name || "Add")) + flip("picture", "Picture", "Changes with the hour and the weather") + flip("showWeather", "Weather", "Under the date") + flip("showGoal", "Reading goal", "Today\u2019s minutes and days in a row") + flip("showTodo", "To do", "The first thing on your list") + flip("showRecent", "Last books", "Four covers at the bottom"); };
   P.readset = function () { var r = stats(); return head("Reading") + row("Daily goal", "Minutes a day", btn("goal", S.goal + " min")) + flip("back", "Come back to BookDay", "When you close a book") + row("This week", r.streak + (r.streak === 1 ? " day" : " days") + " in a row", '<p class="t">' + r.week + " min</p>") + row("In all", "Books opened from BookDay", '<p class="t">' + minutes(r.all) + "</p>") + row("Highlights", QUOTES.length + " saved", btn("go:quotes", "Open")); };
   P.timeset = function () { return head("Date, time and city") + row("City", "For the weather, sunrise and time", btn("go:city", S.city || "Choose")) + flip("h24", "24-hour clock", now()) + flip("sunday", "Week starts on Sunday", "In the calendar") + flip("fahrenheit", "Fahrenheit", "For the weather"); };
@@ -387,12 +387,15 @@
     el("strip").innerHTML = '<p class="l">' + (view === "home" ? "BookDay" : now()) + '</p><div class="grip"></div><p class="r">' + (state.wifi === 2 ? "Wi-Fi &nbsp; " : "") + (state.battery >= 0 ? state.battery + "%" : "") + "</p>";
   }
   // The drop-down menu: tap or swipe down at the top of any page.
-  var TILES = [["wifi", "Wi-Fi"], ["sleep", "Sleep"], ["clean", "Clean screen"], ["find", "Find a book"], ["locks", "Lock screen"], ["kindle", "Kindle settings"], ["amazon", "Amazon home"], ["exit", "Exit"]];
+  var TILES = [["wifi", "Wi-Fi"], ["plane", "Aeroplane"], ["sync", "Sync"], ["sleep", "Sleep"], ["clean", "Clean screen"], ["locks", "Lock screen"], ["kindle", "Kindle settings"], ["amazon", "Amazon home"]];
+  function lit(id) { return id === "wifi" ? !!state.wifi : id === "plane" && !state.wifi; }
   function glyph(c, id, white) {
     var g = c.getContext("2d"), i, P2 = Math.PI * 2;
     c.width = 112; c.height = 112; g.fillStyle = white ? "#444" : "#fff"; g.beginPath(); g.arc(56, 56, 55, 0, P2, false); g.fill(); g.translate(20, 20); g.lineWidth = 5; g.strokeStyle = g.fillStyle = white ? "#fff" : "#000"; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
     if (id === "wifi") { for (i = 1; i < 4; i++) { g.moveTo(36 + 16 * i * Math.cos(Math.PI * 1.25), 58 + 16 * i * Math.sin(Math.PI * 1.25)); g.arc(36, 58, 16 * i, Math.PI * 1.25, Math.PI * 1.75, false); } g.stroke(); g.beginPath(); g.arc(36, 57, 5, 0, P2, false); g.fill(); return; }
     if (id === "sleep") { g.arc(36, 36, 25, Math.PI * 0.12, Math.PI * 1.38, false); g.quadraticCurveTo(26, 44, 59, 45); g.fill(); return; }
+    if (id === "plane") { g.lineWidth = 3; g.moveTo(36, 5); g.quadraticCurveTo(41, 9, 41, 17); g.lineTo(41, 28); g.lineTo(65, 43); g.lineTo(65, 49); g.lineTo(41, 42); g.lineTo(40, 56); g.lineTo(49, 62); g.lineTo(49, 67); g.lineTo(36, 63); g.lineTo(23, 67); g.lineTo(23, 62); g.lineTo(32, 56); g.lineTo(31, 42); g.lineTo(7, 49); g.lineTo(7, 43); g.lineTo(31, 28); g.lineTo(31, 17); g.quadraticCurveTo(31, 9, 36, 5); g.fill(); return; }
+    if (id === "sync") { g.arc(36, 36, 23, Math.PI * 1.08, Math.PI * 1.8, false); g.stroke(); g.beginPath(); g.arc(36, 36, 23, Math.PI * 0.08, Math.PI * 0.8, false); g.stroke(); g.beginPath(); g.moveTo(56, 9); g.lineTo(56, 23); g.lineTo(42, 23); g.moveTo(16, 63); g.lineTo(16, 49); g.lineTo(30, 49); g.stroke(); return; }
     if (id === "clean") { g.arc(36, 36, 22, Math.PI * 0.25, Math.PI * 1.75, false); g.stroke(); g.beginPath(); g.moveTo(40, 21); g.lineTo(53, 21); g.lineTo(53, 8); g.stroke(); return; }
     if (id === "find") { g.arc(31, 31, 18, 0, P2, false); g.moveTo(45, 45); g.lineTo(61, 61); g.stroke(); return; }
     if (id === "locks") { g.rect(16, 33, 40, 28); g.moveTo(24, 33); g.lineTo(24, 24); g.arc(36, 24, 12, Math.PI, P2, false); g.lineTo(48, 33); g.stroke(); return; }
@@ -430,8 +433,8 @@
     dropped = on;
     if (!on) { if (d) { d.parentNode.removeChild(d); h.parentNode.removeChild(h); } return; }
     if (!d) { h = document.createElement("div"); h.id = "shade"; h.style.height = pageH + "px"; h.setAttribute("data-do", "undrop"); document.body.appendChild(h); d = document.createElement("div"); d.id = "drop"; document.body.appendChild(d); }
-    s = '<div class="right"><p class="t">' + (state.battery >= 0 ? "Battery " + state.battery + "%" : "") + '</p><p class="s">' + (state.wifi === 2 ? "Wi-Fi connected" : state.wifi ? "Wi-Fi on, not connected" : "Wi-Fi off") + '</p></div><p class="b">' + now() + '</p><p class="s">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + (w ? ", " + w.temp + "\u00b0" : "") + '</p><div class="gap"></div>';
-    for (i = 0; i < 8; i++) { s += '<div class="tile' + (i % 4 === 3 ? " last" : "") + (i === 0 && state.wifi ? " on" : "") + '" data-do="tile:' + TILES[i][0] + '"><canvas id="tile' + i + '"></canvas><p>' + TILES[i][1] + "</p></div>"; }
+    s = '<div class="right"><p class="t">' + (state.battery >= 0 ? "Battery " + state.battery + "%" : "") + '</p><p class="s">' + (state.wifi === 2 ? "Wi-Fi connected" : state.wifi ? "Wi-Fi on, not connected" : "Aeroplane mode") + '</p></div><p class="b">' + now() + '</p><p class="s">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + (w ? ", " + w.temp + "\u00b0" : "") + '</p><div class="gap"></div>';
+    for (i = 0; i < 8; i++) { s += '<div class="tile' + (i % 4 === 3 ? " last" : "") + (lit(TILES[i][0]) ? " on" : "") + '" data-do="tile:' + TILES[i][0] + '"><canvas id="tile' + i + '"></canvas><p>' + TILES[i][1] + "</p></div>"; }
     s += '<div class="clear"></div>';
     if (state.light >= 0) {
       s += '<p class="s">Light ' + state.light + '</p><div class="slide"><div class="btn" data-do="light:-1"><span>\u2212</span></div>';
@@ -440,7 +443,7 @@
     }
     if (b) { s += '<div class="gap"></div><div class="right">' + btn("open:" + b.n, "Continue") + '</div><p class="s">' + (b.opened ? "Reading now" : "Next book") + '</p><p class="t one" style="width:' + px(62) + 'px">' + txt(b.title) + "</p>"; }
     d.innerHTML = s + '<div class="close" data-do="undrop"><div></div></div>';
-    for (i = 0; i < 8; i++) { glyph(el("tile" + i), TILES[i][0], i === 0 && state.wifi); }
+    for (i = 0; i < 8; i++) { glyph(el("tile" + i), TILES[i][0], lit(TILES[i][0])); }
   }
 
   function show() {
@@ -515,12 +518,13 @@
       S[k] = !S[k]; page = 0;
       if (k === "count") { tell("count/" + (S.count ? 1 : 0)); }
       if (k === "midnight") { tell("midnight/" + (S.midnight ? 1 : 0)); }
+      if (k === "wakehome") { tell("wakehome/" + (S.wakehome ? 1 : 0)); }
       if (k === "full") { tell("full/" + (S.full ? 1 : 0)); }
       if (k === "back") { tell("return/" + (S.back ? 1 : 0)); }
       if (k === "fahrenheit") { S.wx = null; }
       save(); show(); if (k === "fahrenheit" || k === "h24") { loadWeather(); }
     },
-    cycle: function (k) { var l = CYCLES[k]; S[k] = l[(l.indexOf(S[k]) + 1) % l.length]; save(); show(); },
+    cycle: function (k) { var l = CYCLES[k]; S[k] = l[(l.indexOf(S[k]) + 1) % l.length]; save(); if (k === "ink") { ink(); } show(); },
     askforget: function (w) { wait("Clear this history?"); el("wait").innerHTML += '<p class="s">This cannot be undone.</p><div class="gap"></div>' + btn("nowait", "No") + btn("forget:" + w, "Clear"); },
     forget: function (w) { tell("forget/" + w, function () { say("Cleared.", 2000); loadReading(function () { loadBooks(1); }); }); },
     askname: function () { go("name"); if (el("name")) { el("name").focus(); } },
@@ -543,7 +547,8 @@
     light: function (n) { state.light = Math.max(0, Math.min(24, state.light + +n)); tell("light/" + state.light); if (dropped) { drop(true); } else { show(); } },
     lightat: function (n) { state.light = +n; tell("light/" + n); drop(true); },
     tile: function (id) {
-      if (id === "wifi") { state.wifi = state.wifi ? 0 : 1; tell("wifi/" + state.wifi); if (dropped) { drop(true); } else { show(); } setTimeout(function () { status(function () { if (state.wifi === 2) { loadWeather(); } if (view === "network") { show(); } }); }, 9000); return; }
+      if (id === "sync") { drop(false); sync(); return; }
+      if (id === "wifi" || id === "plane") { state.wifi = state.wifi ? 0 : 1; tell("wifi/" + state.wifi); if (dropped) { drop(true); } else { show(); } setTimeout(function () { status(function () { if (state.wifi === 2) { loadWeather(); } if (view === "network") { show(); } }); }, 9000); return; }
       drop(false);
       if (id === "sleep") { tell("sleep"); } else if (id === "clean") { setTimeout(function () { tell("clean"); }, 400); show(); } else if (id === "find") { go("books"); filter = "Search"; show(); if (el("find")) { el("find").focus(); } } else if (id === "locks") { go("locks"); } else if (id === "kindle") { DO.app("settings"); } else { DO.exit(); }
     },
@@ -606,11 +611,20 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
     if (st) { st.parentNode.removeChild(st); }
     st = document.createElement("style"); st.id = "sizes"; st.type = "text/css";
     st.appendChild(document.createTextNode(STYLE.replace(/([\d.]+)u\b/g, function (m, n) { return px(n) + "px"; }))); document.getElementsByTagName("head")[0].appendChild(st);
-    document.body.className = tall ? "tall" : "";
+    ink();
     el("view").style.height = Math.max(100, h - px(7) - px(12)) + "px"; el("nav").style.top = (h - px(11)) + "px";
     return true;
   }
   function fit() { if (size()) { drop(false); if (preview) { overlay(preview.kind, preview.id); } show(); note("page_" + pageW + "x" + pageH + "_text_" + (el("view").offsetWidth)); } }
+  // Amazon's own sync: new books, reading places and highlights.
+  function sync() {
+    status(function () {
+      if (state.wifi !== 2) { say(state.wifi ? "Wi-Fi is not connected yet. Try again in a moment." : "Turn aeroplane mode off first, then sync."); return; }
+      tell("sync", function (t) { say(t === "ok" ? "Syncing with Amazon. New books can take a few minutes." : "The Kindle did not start the sync. Use Sync in Amazon\u2019s own menu.", 5000); });
+      loadWeather();
+    });
+  }
+  function ink() { document.body.className = (tall ? "tall" : "") + (S.ink ? " ink" + S.ink : ""); }
   function status(done) { tell("state", function (t) { try { state = JSON.parse(t); } catch (e) {} strip(); if (dropped) { drop(true); } if (done) { done(); } }); }
 
   var started = false;
@@ -625,6 +639,16 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
   }
   if (K && K.appmgr) { K.appmgr.ongo = shown; }
   window.onresize = fit;
+  // After each sleep, turn to Home. This happens while the lock screen still covers the page.
+  var sleeps = null;
+  setInterval(function () {
+    if (!started) { return; }
+    tell("naps", function (t) {
+      if (t === null || !/^\d+$/.test(t)) { return; }
+      var slept = sleeps !== null && t !== sleeps; sleeps = t;
+      if (slept && S.wakehome && view !== "note") { closeOverlay(); wait(null); go("home"); status(); }
+    });
+  }, 3000);
   setInterval(fit, 3000); // the Kindle changes the page size a moment after opening
   window.onerror = function (m, f, l) { note("error_" + m + "_line_" + l); };
   (function tick() { var c = el("clock"); if (c) { c.innerHTML = now(); } if (el("strip") && pageW) { strip(); } if (preview && preview.kind === "dash") { Screens.draw(el("fullpic"), preview.id, lockInfo(), 1072); tell("awake/1"); if (new Date().getMinutes() % 15 === 0) { tell("clean"); } } setTimeout(tick, 60000 - ms() % 60000 + 300); }());
@@ -638,7 +662,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
       if (!S.fav) { S.fav = {}; } if (!S.done) { S.done = {}; } if (!S.todo) { S.todo = []; } if (!S.notes) { S.notes = []; }
       loaded = t !== null; started = true; if (S.start && S.start !== "home") { go(S.start); } shown(); show();
       if (loaded && D.version && S.version !== D.version) {
-        if (S.version && S.version < "1.9" && !S.clean) { S.clean = 5; }
+        if (/^1\.[0-8]\./.test(S.version) && !S.clean) { S.clean = 5; }
         if (S.version) { say("BookDay is now " + D.version, 3000); }
         S.version = D.version; S.newer = ""; save();
         // A new version may draw the lock screen differently, so make it again at the right size.
