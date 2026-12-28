@@ -14,7 +14,7 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 - **Books:** everything in your Kindle library as covers or a list, with a page slider, search, sorting, favourites and finished books
 - **Apps:** Calendar, Weather, World clock, To do, Notes, Highlights, My words, My reading, Timer, Calculator, Converter, 2048, a random book, and links to the Kindle Store, browser and settings
 - **Today:** weather, reading time, a daily goal, days in a row and a line from your own highlights
-- **Lock screens:** fifteen choices, such as Calendar, Weather week, Highlight, City, River, Year in dots and To do. See each one large, then save it.
+- **Lock screens:** fifteen choices, such as Calendar, Weather week, Highlight, City, River, Year in dots and To do. Tap one and save it.
 - **Dashboard:** a screen that stays on, with clocks, a family board and all the lock screens
 - **Drop-down menu:** tap or swipe down at the top for light, Wi-Fi, sleep, clean screen, search, lock screen, Kindle settings and exit
 - **Full screen:** Amazon's bar is hidden in BookDay, and can be turned back on

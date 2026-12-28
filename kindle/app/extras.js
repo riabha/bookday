@@ -10,11 +10,11 @@ window.Extras = function (A) {
     var i, l = [], s = '<div class="right">' + btn("newnote", "New note") + '</div>' + A.head("Notes") + gap;
     for (i = S.notes.length - 1; i >= 0; i--) { l.push(i); }
     if (!l.length) { s += '<p class="t">No notes yet.</p>'; }
-    l = A.clip(l, A.isTall() ? 10 : 8);
+    l = A.clip(l, A.isTall() ? 9 : 7);
     for (i = 0; i < l.length; i++) { s += '<div class="row" data-do="note:' + l[i] + '"><p class="t one">' + esc(S.notes[l[i]].t.split("\n")[0] || "Empty note") + '</p><p class="s">Changed ' + A.ago(S.notes[l[i]].at) + "</p></div>"; }
     return s + A.pager();
   };
-  P.note = function () { return '<div class="right">' + btn("asknote", "Delete") + btn("savenote", "Save") + '</div>' + A.head("Note") + gap + '<div class="paper"><textarea id="note" placeholder="Write here">' + esc(S.notes[open] ? S.notes[open].t : "") + "</textarea></div>"; };
+  P.note = function () { return '<div class="right">' + btn("asknote", "Delete") + btn("savenote", "Save", true) + '</div>' + A.head("Note") + gap + '<div class="paper"><textarea id="note" placeholder="Write here">' + esc(S.notes[open] ? S.notes[open].t : "") + "</textarea></div>"; };
   DO.newnote = function () { if (S.notes.length >= 100) { A.say("There is room for 100 notes. Delete one first."); return; } S.notes.push({ t: "", at: A.secs() }); open = S.notes.length - 1; A.go("note"); };
   DO.note = function (i) { open = +i; A.go("note"); };
   DO.savenote = function () { var t = trim(el("note").value).substr(0, 4000); el("note").blur(); if (t) { S.notes[open] = { t: t, at: A.secs() }; } else { S.notes.splice(open, 1); } A.save(); A.go("notes"); };
@@ -25,18 +25,18 @@ window.Extras = function (A) {
     var q = A.quotes(), l = [], seen = {}, i, w, s;
     for (i = 0; i < q.length; i++) { w = trim(q[i].text.replace(/^[^A-Za-z\u00c0-\u077f]+|[^A-Za-z\u00c0-\u077f]+$/g, "")); if (w && w.indexOf(" ") < 0 && !seen[w.toLowerCase()]) { seen[w.toLowerCase()] = 1; l.push({ w: w, b: q[i].title }); } }
     s = A.head("My words") + '<p class="s">' + l.length + (l.length === 1 ? " word" : " words") + " you highlighted while reading</p>" + gap;
-    l = A.clip(l, A.isTall() ? 10 : 8);
+    l = A.clip(l, A.isTall() ? 9 : 7);
     for (i = 0; i < l.length; i++) { s += '<div class="row"><p class="t">' + esc(l[i].w) + '</p><p class="s one">' + esc(l[i].b) + "</p></div>"; }
     return s + (l.length ? "" : '<p class="t">Highlight a single word in a book and it will appear here.</p>') + A.pager();
   };
 
   // ---- World clock ----
-  P.world = function () { var l = window.Screens.places(A.secs() * 1000, S.h24), i, s = A.head("World clock"); for (i = 0; i < Math.min(l.length, A.isTall() ? 10 : 9); i++) { s += A.row(l[i].name, l[i].day + (l[i].night ? ", night" : ""), '<p class="b">' + l[i].time + "</p>"); } return s; };
+  P.world = function () { var l = window.Screens.places(A.secs() * 1000, S.h24), i, s = A.head("World clock"); for (i = 0; i < Math.min(l.length, A.isTall() ? 10 : 8); i++) { s += A.row(l[i].name, l[i].day + (l[i].night ? ", night" : ""), '<p class="b">' + l[i].time + "</p>"); } return s; };
 
   // ---- Timer: for reading, tea or a talk ----
   var ends = 0, length = 20, ring = null;
   function left() { var s = ends ? Math.max(0, Math.round((ends - ms()) / 1000)) : length * 60; return (s >= 60 && ends && s % 60 ? Math.ceil(s / 60) : Math.round(s / 60)) + " min"; }
-  P.timer = function () { return A.head("Timer") + gap + '<p class="huge">' + left() + "</p>" + gap + (ends ? btn("stoptimer", "Stop") : btn("mins:5", "5") + btn("mins:10", "10") + btn("mins:20", "20") + btn("mins:30", "30") + btn("mins:45", "45") + btn("mins:60", "60") + gap + gap + btn("starttimer", "Start")) + gap + '<p class="s">The time shows in whole minutes. A message appears at the end, while BookDay is open.</p>'; };
+  P.timer = function () { return A.head("Timer") + gap + '<p class="huge">' + left() + "</p>" + gap + (ends ? btn("stoptimer", "Stop") : [5, 10, 20, 30, 45, 60].map(function (n) { return btn("mins:" + n, String(n), n === length); }).join("") + gap + gap + btn("starttimer", "Start", true)) + gap + '<p class="s">The time shows in whole minutes. A message appears at the end, while BookDay is open.</p>'; };
   DO.mins = function (n) { length = +n; A.show(); };
   DO.starttimer = function () { ends = ms() + length * 60000; ring = setInterval(function () { if (ms() >= ends) { DO.stoptimer(); A.tell("clean"); setTimeout(function () { A.say("Time is up", 20000); }, 600); } else { A.tell("awake/1"); if (A.view() === "timer") { A.show(); } } }, 30000); A.tell("awake/1"); A.show(); };
   DO.stoptimer = function () { clearInterval(ring); ends = 0; A.tell("awake/0"); if (A.view() === "timer") { A.show(); } };
@@ -49,7 +49,7 @@ window.Extras = function (A) {
   P.convert = function () {
     var k = KINDS[kind], i, v = parseFloat(num), r, s = A.head("Converter") + '<div class="tabs">';
     for (i = 0; i < KINDS.length; i++) { s += btn("kind:" + i, KINDS[i][0], i === kind); }
-    s += "</div>" + gap + '<div class="find"><input id="amount" type="text" value="' + esc(num) + '"></div>' + btn("convert", "Convert") + gap;
+    s += "</div>" + gap + '<div class="find"><input id="amount" type="text" value="' + esc(num) + '"></div>' + btn("convert", "Convert", true) + gap;
     for (i = 1; i < k.length; i++) { r = kind === 6 ? unkelvin(kelvin(v, k[from][0]), k[i][0]) : v * k[from][1] / k[i][1]; s += '<div class="row thin"><p class="t">' + (isFinite(r) ? +r.toPrecision(7) : "\u2013") + " " + k[i][0] + '</p><div class="val">' + (i === from ? btn("unit:" + i, "From", true) : btn("unit:" + i, "Use")) + "</div></div>"; }
     return s;
   };

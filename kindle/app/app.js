@@ -4,7 +4,7 @@
   var BOOKS = [], LOG = [], QUOTES = [], loaded = false, helper = null;
   var state = { battery: -1, light: -1, wifi: 0 }, view = "home", page = 0, pages = 1, filter = "All", find = "", detail = null, cities = null, cityNote = "", lastTap = 0;
   // S is kept by the helper in settings.json. The first values come from data.js.
-  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, list: false, full: true, back: true, sunday: false, showWeather: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 0, count: true, midnight: true, dash: "board", notes: [], best: 0 };
+  var S = { city: D.city || "", lat: D.lat, lon: D.lon, zone: D.zone || 0, offset: 0, h24: !!D.h24, fahrenheit: !!D.fahrenheit, goal: 20, lock: "calendar", sort: "Recent", fav: {}, done: {}, todo: [], wx: null, list: false, full: true, back: true, sunday: false, showWeather: true, picture: true, showGoal: true, showRecent: true, showTodo: true, autoCheck: true, name: "", start: "home", clean: 0, count: true, midnight: true, dash: "board", notes: [], best: 0 };
 
   var pageW = 0, pageH = 0, unit = 10, tall = false;
   function px(n) { return n > 0 ? Math.max(1, Math.round(n * unit)) : 0; }
@@ -145,13 +145,19 @@
     if (buf.length) { c = buf[0] << 16 | (buf[1] || 0) << 8; out.push(LETTERS.charAt(c >> 18) + LETTERS.charAt(c >> 12 & 63) + (buf.length > 1 ? LETTERS.charAt(c >> 6 & 63) : "=") + "="); }
     return out.join("");
   }
+  // The width written in a PNG: letters 21 to 28 after the header hold it.
+  function pngWidth(url) { var t = url.substr(22, 32), i, v = 0, bits = 0, out = []; if (url.indexOf("data:image/png;base64,")) { return 0; } for (i = 0; i < t.length; i++) { v = v << 6 | LETTERS.indexOf(t.charAt(i)); bits += 6; if (bits >= 8) { bits -= 8; out.push(v >> bits & 255); v = v & (1 << bits) - 1; } } return out[18] << 8 | out[19]; }
   // Draws one day's lock screen and hands it to the helper: as a PNG, or as dots.
   function sendLock(id, ahead, done) {
-    var canvas = document.createElement("canvas"), day = dayNumber(secs()) + ahead, png = "", name = "lock_" + id + "_" + ahead + "_";
+    var canvas = document.createElement("canvas"), day = dayNumber(secs()) + ahead, png = "", w, name = "lock_" + id + "_" + ahead + "_";
     // In the page but out of sight, so the web view uses the right letters.
     canvas.style.position = "absolute"; canvas.style.left = "-3000px"; canvas.style.top = "0"; document.body.appendChild(canvas);
     var finish = done; done = function (ok) { if (canvas.parentNode) { canvas.parentNode.removeChild(canvas); } finish(ok); };
-    try { Screens.draw(canvas, id, lockInfo(ahead), 1072); png = canvas.toDataURL("image/png"); } catch (e) { png = ""; }
+    try {
+      Screens.draw(canvas, id, lockInfo(ahead), 1072); png = canvas.toDataURL("image/png"); w = pngWidth(png);
+      // Some web views hand over a larger picture than was drawn. Draw it smaller by the same amount.
+      if (w && w !== 1072) { note("web_view_gave_" + w); Screens.draw(canvas, id, lockInfo(ahead), Math.round(1072 * 1072 / w)); png = canvas.toDataURL("image/png"); }
+    } catch (e) { png = ""; }
     if (png && png.indexOf("data:image/png;base64,") === 0) { tell("lock/png/" + day, function (t) { note(name + (t === "ok" ? "png" : "png_refused")); done(t === "ok"); }, png.substr(22)); return; }
     try { png = dots(canvas); } catch (e2) { note(name + "no_drawing_" + e2.message); done(false); return; }
     tell("lock/grey/" + day, function (t) { note(name + (t === "ok" ? "dots" : "dots_refused")); done(t === "ok"); }, png);
@@ -164,23 +170,23 @@
   function lockLater() { setTimeout(function () { if (S.lock === "off" || preview || lockState() === lockKey) { return; } if (ms() - lastTap < 12000) { lockLater(); return; } makeLock(); }, 6000); }
 
   // A full page picture over everything: the lock screen before saving, or the dashboard.
-  var preview = null;
+  var preview = null, picked = "";
   function overlay(kind, id) {
     var d = el("full"), c, list = kind === "dash" ? Screens.boards : Screens.list, i, name = "One each day";
     if (!d) { d = document.createElement("div"); d.id = "full"; document.body.appendChild(d); }
     for (i = 0; i < list.length; i++) { if (list[i].id === id) { name = list[i].name; } }
-    d.style.height = pageH + "px"; d.innerHTML = '<canvas id="fullpic" data-do="bar"></canvas><div id="fullbar">' + btn("closefull", "\u2039 Back") + btn("turnfull:-1", "\u2039") + '<span class="t">' + name + "</span>" + '<div class="right">' + btn("turnfull:1", "\u203a") + (kind === "dash" ? btn("closefull", "Done") : btn("savelock", "Save")) + "</div></div>";
+    d.style.height = pageH + "px"; d.innerHTML = '<canvas id="fullpic" data-do="bar"></canvas><div id="fullbar">' + btn("closefull", "\u2039 Back") + btn("turnfull:-1", "\u2039") + '<span class="t">' + name + "</span>" + '<div class="right">' + btn("turnfull:1", "\u203a") + (kind === "dash" ? btn("closefull", "Done") : btn("savelock", "Save", true)) + "</div></div>";
     c = el("fullpic"); preview = { kind: kind, id: id }; Screens.draw(c, id, lockInfo(), 1072); c.style.width = pageW + "px"; c.style.height = Math.round(pageW * 1448 / 1072) + "px";
     el("fullbar").style.top = (pageH - px(12)) + "px";
   }
   function closeOverlay() { var d = el("full"); if (d) { d.parentNode.removeChild(d); } if (preview && preview.kind === "dash") { tell("awake/0"); } preview = null; }
-  function saved() { closeOverlay(); wait(null); say("Saved. You will see it when the Kindle sleeps.", 3000); go("lockset"); }
+  function saved() { picked = ""; closeOverlay(); wait(null); say("Saved. You will see it when the Kindle sleeps.", 3000); go("lockset"); }
 
   // ---- Pages ----
   function btn(act, word, on) { return '<div class="btn' + (on ? " on" : "") + '" data-do="' + act + '"><span>' + esc(word) + "</span></div>"; }
   function pic(b, act) {
     var mark = S.done[b.key] ? "Read" : S.fav[b.key] ? "\u2665" : "";
-    return '<div class="pic" data-do="' + act + '">' + (b.cover ? '<img src="' + esc(b.cover) + '">' : "<p>" + esc(b.title) + "</p>") + (mark ? "<i><span>" + mark + "</span></i>" : "") + "</div>";
+    return '<div class="pic" data-do="' + act + '">' + (b.cover ? '<img src="' + esc(b.cover) + '">' : '<div class="made m' + (b.title.length + b.title.charCodeAt(0)) % 4 + '"><p>' + esc(b.title) + "</p></div>") + (mark ? "<i><span>" + mark + "</span></i>" : "") + "</div>";
   }
   function book(b, i, last) { return '<div class="book' + (last ? " last" : "") + '">' + pic(b, "open:" + b.n) + '<div class="name" data-do="detail:' + b.n + '"><p>' + esc(b.title) + "</p></div></div>"; }
   // The slider under a list: arrows, and one box for each page. Swiping works too.
@@ -200,15 +206,16 @@
   var P = {};
   P.home = function () {
     var t = local(secs()), w = weather(), b = BOOKS[0], s, i, r = stats();
-    s = (S.newer && S.newer !== D.version ? '<div class="right">' + btn("update", "Update " + S.newer) + "</div>" : "") + (S.name ? '<div class="right hello"><p class="t">' + greeting() + '</p><p class="b">' + esc(S.name) + "</p></div>" : "") + '<p class="a" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (!S.showWeather ? "&nbsp;" : w ? esc(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : esc(S.city)) + '</p><div class="line"></div>';
+    s = '<div class="hero">' + (S.newer && S.newer !== D.version ? '<div class="right">' + btn("update", "Update " + S.newer) + "</div>" : "") + (S.name ? '<div class="right hello"><p class="t">' + greeting() + '</p><p class="b">' + esc(S.name) + "</p></div>" : "") + '<p class="a" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (!S.showWeather ? "&nbsp;" : w ? esc(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : esc(S.city)) + "</p></div>";
     if (!b) { return s + '<p class="t">' + (helper === null ? "Loading your books\u2026" : helper ? "No books found." : "The books did not load. Close BookDay and open it again.") + "</p>"; }
     i = readFor(b.key);
-    s += '<div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="s">' + (b.opened ? "Continue reading" : "Start reading") + '</p><div class="two"><p class="b">' + esc(b.title) + '</p></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) + (i ? ", " + minutes(i) + " so far" : "") : "Not opened yet") + '</p><div class="gap"></div>' + btn("open:" + b.n, b.opened ? "Continue" : "Open") + btn("detail:" + b.n, "Details") + '</div></div><div class="gap"></div>' + (S.showGoal ? goal(r) + '<div class="gap"></div>' : "");
+    s += '<div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="s">' + (b.opened ? "Continue reading" : "Start reading") + '</p><div class="two"><p class="b">' + esc(b.title) + '</p></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) + (i >= 60 ? ", " + minutes(i) + " so far" : "") : "Not opened yet") + '</p><div class="gap"></div>' + btn("open:" + b.n, b.opened ? "Continue" : "Open", true) + btn("detail:" + b.n, "Details") + '</div></div><div class="gap"></div>' + (S.showGoal ? goal(r) + '<div class="gap"></div>' : "");
     if (S.showTodo && (tall || !S.showGoal || !S.showRecent)) { i = open2do(); if (i.length) { s += '<div data-do="go:todo"><p class="s one">To do: ' + esc(i[0].t) + (i.length > 1 ? ", and " + (i.length - 1) + " more" : "") + '</p></div><div class="gap"></div>'; } }
     if (!S.showRecent) { return s; }
     for (i = 1; i < 5 && i < BOOKS.length; i++) { s += tall ? book(BOOKS[i], i, i === 4) : '<div class="book' + (i === 4 ? " last" : "") + '">' + pic(BOOKS[i], "open:" + BOOKS[i].n) + "</div>"; }
     return s;
   };
+  P.home.after = function () { if (el("banner")) { Screens.banner(el("banner"), lockInfo(), tall ? 0.36 : 0.33); } };
   P.books = function () {
     var tabs = ["All", "New", "Favourites", "Finished"], s = '<div class="right"><span id="turn"></span></div><p class="h">Books</p>', i, l = [], b, f = find.toLowerCase();
     if (find || filter === "Search") { s += '<div><div class="find"><input id="find" type="text" placeholder="Title" value="' + esc(find) + '"></div>' + btn("search", "Find") + btn("clear", "Close") + "</div>"; } else { s += '<div class="tabs">'; for (i = 0; i < 4; i++) { s += btn("filter:" + tabs[i], tabs[i], filter === tabs[i]); } s += btn("filter:Search", "Find") + btn("sort", S.sort) + "</div>"; }
@@ -219,7 +226,7 @@
       l.push(b);
     }
     if (S.sort === "Title") { l.sort(function (x, y) { return x.title < y.title ? -1 : x.title > y.title ? 1 : 0; }); } else if (S.sort === "Newest") { l.sort(function (x, y) { return y.added - x.added; }); }
-    b = l.length; l = clip(l, S.list ? (tall ? 9 : 7) : 8);
+    b = l.length; l = clip(l, S.list ? (tall ? 9 : 6) : 8);
     for (i = 0; i < l.length; i++) {
       s += S.list ? '<div class="row" data-do="open:' + l[i].n + '"><p class="t one short">' + esc(l[i].title) + '</p><p class="s">' + (l[i].opened ? "Opened " + ago(l[i].opened) : "Not opened yet") + (S.done[l[i].key] ? ", finished" : "") + '</p><div class="val">' + btn("detail:" + l[i].n, "Details") + "</div></div>" : book(l[i], i, i % 4 === 3) + (i === 3 ? '<div class="clear"></div>' : "");
     }
@@ -230,7 +237,7 @@
     var b = detail, i = readFor(b.key), n = 0, j;
     for (j = 0; j < QUOTES.length; j++) { if (QUOTES[j].title === b.title) { n++; } }
     return '<div class="gap"></div><div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="b">' + esc(b.title) + '</p><div class="gap"></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) : "Not opened from BookDay yet") + '</p><p class="s">' + (i ? "Read for " + minutes(i) : "No reading time yet") + '</p><p class="s">Added ' + ago(b.added) + "</p>" + (n ? '<p class="s">' + n + (n === 1 ? " highlight" : " highlights") + "</p>" : "") + '</div></div><div class="gap"></div><div class="gap"></div>' +
-      btn("open:" + b.n, "Open") + btn("fav", S.fav[b.key] ? "Remove from favourites" : "Add to favourites") + '<div class="gap"></div>' + btn("done", S.done[b.key] ? "Mark as not finished" : "Mark as finished");
+      btn("open:" + b.n, "Open", true) + btn("fav", S.fav[b.key] ? "Remove from favourites" : "Add to favourites") + '<div class="gap"></div>' + btn("done", S.done[b.key] ? "Mark as not finished" : "Mark as finished");
   };
   P.today = function () {
     var t = local(secs()), w = weather(), r = stats(), most = 1, i, q = quote(), s;
@@ -272,7 +279,7 @@
   var shownGroups = [];
   P.settings = function () {
     var s = '<p class="h">Settings</p>', i, g;
-    shownGroups = clip(GROUPS, tall ? 11 : 9);
+    shownGroups = clip(GROUPS, tall ? 11 : 8);
     for (i = 0; i < shownGroups.length; i++) { g = shownGroups[i]; s += '<div class="row" data-do="go:' + g[0] + '"><canvas class="ico" id="set' + i + '"></canvas><div class="in"><p class="t">' + g[2] + '</p><p class="s one">' + esc(g[3]()) + '</p></div><div class="val"><p class="b">\u203a</p></div></div>'; }
     return s + pager();
   };
@@ -284,7 +291,7 @@
   P.network = function () { return head("Wi-Fi") + row("Wi-Fi", state.wifi === 2 ? "Connected" : state.wifi ? "On, not connected" : "Off", '<div class="switch' + (state.wifi ? " on" : "") + '" data-do="tile:wifi"><div></div></div>') + row("Choose a network", "Opens the Kindle\u2019s own settings", btn("app:settings", "Open")) + row("Weather", S.wx ? "Last loaded " + ago(S.wx.at) + " at " + clockAt(S.wx.at) : "Not loaded yet", btn("weather", "Load now")); };
   P.display = function () { return head("Display and light") + (state.light >= 0 ? row("Light", state.light + " of 24", btn("light:-2", "\u2212") + btn("light:2", "+")) : "") + flip("full", "Full screen", "Hides Amazon\u2019s bar at the top") + flip("list", "Books as a list", "Titles in place of covers") + row("Clean screen", "Removes shadows of old pages", btn("tile:clean", "Clean")) + cycle("clean", CYCLES.clean, ["Off", "Every 5 pages", "Every 10 pages", "Every 20 pages"], "Clean by itself", "While you move around BookDay") + cycle("start", CYCLES.start, ["Home", "Books", "Apps", "Today"], "Start with", "The first page you see"); };
   P.lockset = function () { return head("Lock screen") + row("Picture", "What you see when the Kindle sleeps", btn("go:locks", lockName())) + row("Use Amazon\u2019s own", "Switches BookDay\u2019s lock screen off", '<div class="switch' + (S.lock === "off" ? " on" : "") + '" data-do="lock:' + (S.lock === "off" ? "calendar" : "off") + '"><div></div></div>') + row("Try it", "Shows the picture for a few seconds", btn("trylock", "Show")) + row("Save again", "With today\u2019s weather and reading", btn("redraw", "Save")) + flip("midnight", "New date at midnight", "Wakes for a moment to change the picture") + row("Lock now", "Puts the Kindle to sleep", btn("tile:sleep", "Sleep")); };
-  P.homeset = function () { return head("Home page") + row("Your name", "For a greeting on Home", btn("askname", S.name || "Add")) + flip("showWeather", "Weather", "Under the date") + flip("showGoal", "Reading goal", "Today\u2019s minutes and days in a row") + flip("showTodo", "To do", "The first thing on your list") + flip("showRecent", "Last books", "Four covers at the bottom"); };
+  P.homeset = function () { return head("Home page") + row("Your name", "For a greeting on Home", btn("askname", S.name || "Add")) + flip("picture", "Picture", "Changes with the hour and the weather") + flip("showWeather", "Weather", "Under the date") + flip("showGoal", "Reading goal", "Today\u2019s minutes and days in a row") + flip("showTodo", "To do", "The first thing on your list") + flip("showRecent", "Last books", "Four covers at the bottom"); };
   P.readset = function () { var r = stats(); return head("Reading") + row("Daily goal", "Minutes a day", btn("goal", S.goal + " min")) + flip("back", "Come back to BookDay", "When you close a book") + row("This week", r.streak + (r.streak === 1 ? " day" : " days") + " in a row", '<p class="t">' + r.week + " min</p>") + row("In all", "Books opened from BookDay", '<p class="t">' + minutes(r.all) + "</p>") + row("Highlights", QUOTES.length + " saved", btn("go:quotes", "Open")); };
   P.timeset = function () { return head("Date, time and city") + row("City", "For the weather, sunrise and time", btn("go:city", S.city || "Choose")) + flip("h24", "24-hour clock", now()) + flip("sunday", "Week starts on Sunday", "In the calendar") + flip("fahrenheit", "Fahrenheit", "For the weather"); };
   P.storage = function () {
@@ -320,7 +327,7 @@
     return s;
   };
   P.todo = function () {
-    var s = head("To do") + '<div class="gap"></div><div class="find"><input id="todo" type="text" placeholder="Something to do"></div>' + btn("addtodo", "Add") + '<div class="gap"></div>', i, l = [], k;
+    var s = head("To do") + '<div class="gap"></div><div class="find"><input id="todo" type="text" placeholder="Something to do"></div>' + btn("addtodo", "Add", true) + '<div class="gap"></div>', i, l = [], k;
     for (i = 0; i < S.todo.length; i++) { if (!S.todo[i].d) { l.push(i); } } for (i = 0; i < S.todo.length; i++) { if (S.todo[i].d) { l.push(i); } }
     if (!l.length) { s += '<p class="t">Nothing to do. Add something above.</p>'; }
     l = clip(l, tall ? 9 : 7);
@@ -343,7 +350,7 @@
     return s + pager();
   }
   function paint(all) { var i, l = all.slice(page * (tall ? 12 : 8), (page + 1) * (tall ? 12 : 8)), c = lockInfo(), g, v; for (i = 0; i < l.length; i++) { Screens.draw(el("face" + i), l[i].id, c, 268); } v = el("face" + i); if (v) { v.width = 268; v.height = 362; g = v.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 268, 362); g.fillStyle = "#000"; g.textAlign = "center"; g.font = "bold 60px BD, serif"; g.fillText("1 2 3", 134, 200); } }
-  P.locks = function () { return '<p class="h">Lock screen</p><p class="s">Tap a picture to see it large, then Save.</p>' + gallery(Screens.list, S.lock, "see", true); };
+  P.locks = function () { return '<p class="h">Lock screen</p><p class="s">Tap a picture, then Save.</p>' + gallery(Screens.list, picked || S.lock, "pickface", true); };
   P.locks.after = function () { paint(Screens.list); };
   P.boards = function () { return '<p class="h">Dashboard</p><p class="s">Stays on, best with the charger. Tap the picture for the buttons.</p>' + gallery(Screens.boards, S.dash, "dash"); };
   P.boards.after = function () { paint(Screens.boards); };
@@ -359,9 +366,9 @@
   // Where Back leads from each inner page.
   var PARENT = { detail: "books", quotes: "apps", words: "apps", calendar: "apps", weather: "apps", todo: "apps", notes: "apps", note: "notes", name: "homeset", calc: "apps", convert: "apps", world: "apps", timer: "apps", game: "apps", boards: "apps", locks: "lockset", city: "timeset", report: "about", network: "settings", display: "settings", lockset: "settings", dashset: "settings", homeset: "settings", readset: "settings", timeset: "settings", storage: "settings", privacy: "settings", device: "settings", system: "settings", about: "settings" };
   function tabOf(v) { while (PARENT[v]) { v = PARENT[v]; } return v; }
-  function icon(i) {
+  function icon(i, on) {
     var c = el("icon" + i), g = c.getContext("2d"), k;
-    c.width = 60; c.height = 60; g.lineWidth = 4; g.strokeStyle = "#000"; g.fillStyle = "#000"; g.lineJoin = "round"; g.lineCap = "round"; g.beginPath();
+    c.width = 60; c.height = 60; g.lineWidth = 4; g.strokeStyle = g.fillStyle = on ? "#fff" : "#000"; g.lineJoin = "round"; g.lineCap = "round"; g.beginPath();
     if (i === 0) { g.moveTo(8, 30); g.lineTo(30, 9); g.lineTo(52, 30); g.moveTo(14, 26); g.lineTo(14, 52); g.lineTo(46, 52); g.lineTo(46, 26); g.moveTo(25, 52); g.lineTo(25, 37); g.lineTo(35, 37); g.lineTo(35, 52); }
     else if (i === 1) { g.moveTo(30, 16); g.quadraticCurveTo(18, 9, 6, 12); g.lineTo(6, 47); g.quadraticCurveTo(18, 44, 30, 51); g.quadraticCurveTo(42, 44, 54, 47); g.lineTo(54, 12); g.quadraticCurveTo(42, 9, 30, 16); g.lineTo(30, 51); }
     else if (i === 2) { for (k = 0; k < 4; k++) { g.rect(9 + k % 2 * 25, 9 + (k >> 1) * 25, 17, 17); } }
@@ -372,8 +379,8 @@
   }
   function nav() {
     var s = "", i, on = tabOf(view);
-    for (i = 0; i < 5; i++) { s += '<div class="' + (TABS[i][0] === on ? "on" : "") + '" data-do="go:' + TABS[i][0] + '"><canvas id="icon' + i + '"></canvas><p>' + TABS[i][1] + "</p></div>"; }
-    el("nav").innerHTML = s; for (i = 0; i < 5; i++) { icon(i); }
+    for (i = 0; i < 5; i++) { s += '<div class="' + (TABS[i][0] === on ? "on" : "") + '" data-do="go:' + TABS[i][0] + '"><div class="pill"><canvas id="icon' + i + '"></canvas></div><p>' + TABS[i][1] + "</p></div>"; }
+    el("nav").innerHTML = s; for (i = 0; i < 5; i++) { icon(i, TABS[i][0] === on); }
   }
   function strip() {
     el("strip").innerHTML = '<p class="l">' + (view === "home" ? "BookDay" : now()) + '</p><div class="grip"></div><p class="r">' + (state.wifi === 2 ? "Wi-Fi &nbsp; " : "") + (state.battery >= 0 ? state.battery + "%" : "") + "</p>";
@@ -382,7 +389,7 @@
   var TILES = [["wifi", "Wi-Fi"], ["sleep", "Sleep"], ["clean", "Clean screen"], ["find", "Find a book"], ["locks", "Lock screen"], ["kindle", "Kindle settings"], ["amazon", "Amazon home"], ["exit", "Exit"]];
   function glyph(c, id, white) {
     var g = c.getContext("2d"), i, P2 = Math.PI * 2;
-    c.width = 72; c.height = 72; g.lineWidth = 5; g.strokeStyle = g.fillStyle = white ? "#fff" : "#000"; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
+    c.width = 112; c.height = 112; g.fillStyle = white ? "#444" : "#fff"; g.beginPath(); g.arc(56, 56, 55, 0, P2, false); g.fill(); g.translate(20, 20); g.lineWidth = 5; g.strokeStyle = g.fillStyle = white ? "#fff" : "#000"; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
     if (id === "wifi") { for (i = 1; i < 4; i++) { g.moveTo(36 + 16 * i * Math.cos(Math.PI * 1.25), 58 + 16 * i * Math.sin(Math.PI * 1.25)); g.arc(36, 58, 16 * i, Math.PI * 1.25, Math.PI * 1.75, false); } g.stroke(); g.beginPath(); g.arc(36, 57, 5, 0, P2, false); g.fill(); return; }
     if (id === "sleep") { g.arc(36, 36, 25, Math.PI * 0.12, Math.PI * 1.38, false); g.quadraticCurveTo(26, 44, 59, 45); g.fill(); return; }
     if (id === "clean") { g.arc(36, 36, 22, Math.PI * 0.25, Math.PI * 1.75, false); g.stroke(); g.beginPath(); g.moveTo(40, 21); g.lineTo(53, 21); g.lineTo(53, 8); g.stroke(); return; }
@@ -438,7 +445,8 @@
   function show() {
     var a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && el(a.id)) { return; } // do not disturb typing
-    try { el("view").innerHTML = P[view]() + (PARENT[view] ? '<div class="foot">' + btn("back", "\u2039 Back") + "</div>" : ""); if (P[view].after) { P[view].after(); } } catch (e) { note("page_" + view + "_" + e.message); el("view").innerHTML = '<p class="t">This page had a problem. ' + esc(e.message) + "</p>"; }
+    el("scene").innerHTML = view === "home" && S.picture !== false ? '<canvas id="banner"></canvas>' : "";
+    try { el("view").innerHTML = P[view]() + (PARENT[view] ? '<div class="foot">' + (view === "locks" ? '<div class="right">' + btn("see", "See large") + btn("saveface", "Save", true) + "</div>" : "") + btn("back", "\u2039 Back") + "</div>" : ""); if (P[view].after) { P[view].after(); } } catch (e) { note("page_" + view + "_" + e.message); el("view").innerHTML = '<p class="t">This page had a problem. ' + esc(e.message) + "</p>"; }
   }
   var turns = 0;
   function go(v) { pages = 1; drop(false); if (S.clean && ++turns % S.clean === 0) { setTimeout(function () { tell("clean"); }, 700); } var a = document.activeElement; if (a && a.blur && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { a.blur(); } view = v; page = 0; nav(); strip(); show(); }
@@ -539,7 +547,9 @@
       if (id === "sleep") { tell("sleep"); } else if (id === "clean") { setTimeout(function () { tell("clean"); }, 400); show(); } else if (id === "find") { go("books"); filter = "Search"; show(); if (el("find")) { el("find").focus(); } } else if (id === "locks") { go("locks"); } else if (id === "kindle") { DO.app("settings"); } else { DO.exit(); }
     },
 lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("lock/off", null, "x"); show(); } else { DO.redraw(); } },
-    see: function (id) { overlay("lock", id); },
+    pickface: function (id) { picked = id; show(); },
+    see: function () { overlay("lock", picked || (S.lock === "off" ? "calendar" : S.lock)); },
+    saveface: function () { overlay("lock", picked || (S.lock === "off" ? "calendar" : S.lock)); el("fullbar").style.display = "none"; el("full").style.left = "-3000px"; DO.savelock(); },
     dash: function (id) { S.dash = id; save(); overlay("dash", id); el("fullbar").style.display = "none"; tell("awake/1"); },
     bar: function () { var b = el("fullbar"); b.style.display = b.style.display === "none" ? "block" : "none"; },
     closefull: function () { closeOverlay(); show(); },
@@ -552,13 +562,13 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
           makeLock(function (ok) {
             if (ok) { saved(); return; }
             // Last way: show only the picture and let the helper copy the screen.
-            wait(null); el("fullbar").style.display = "none";
+            wait(null); el("fullbar").style.display = "none"; el("full").style.left = "0";
             setTimeout(function () { tell("grab/" + day, function (t) { note("lock_" + id + "_copied_" + t); if (t === "ok") { saved(); } else { closeOverlay(); say("It could not be saved. Please send a photo of the problem report.", 6000); show(); } }); }, 2500);
           });
         }, id);
       }, 300);
     },
-    back: function () { go(PARENT[view] || "home"); },
+    back: function () { picked = ""; go(PARENT[view] || "home"); },
     cities: searchCity,
     pick: function (i) { var c = cities[+i]; S.city = c.name; S.lat = c.latitude; S.lon = c.longitude; S.wx = null; cities = null; cityNote = ""; save(); go("timeset"); loadWeather(); },
     update: update,

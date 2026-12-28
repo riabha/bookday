@@ -211,10 +211,11 @@ static void amazon_lock(int on) {
 
 static int draw_lock(const char *pic, int flash) {
     static const char *tool[] = { "/var/local/bookday/fbink", BASE "/fbink", ROOT "/libkh/bin/fbink" };
-    char arg[260]; snprintf(arg, sizeof arg, "file=%s", pic);
-    for (int i = 0; i < 3; i++) if (access(tool[i], X_OK) == 0) {
+    char arg[320];
+    for (int fit = 1; fit >= 0; fit--) for (int i = 0; i < 3; i++) if (access(tool[i], X_OK) == 0) {
+        snprintf(arg, sizeof arg, "file=%s%s", pic, fit ? ",w=-1,h=-1" : ""); /* -1: as wide and as high as the screen */
         char *a[] = { (char *)tool[i], "-q", "-g", arg, flash ? "-f" : 0, 0 };
-        if (run(a, 0, 0) == 0) return i + 1;
+        if (run(a, 0, 0) == 0) return i + 1 + (fit ? 0 : 10);
     }
     char *b[] = { "/usr/sbin/eips", flash ? "-f" : "-g", flash ? "-g" : (char *)pic, flash ? (char *)pic : 0, 0 };
     return run(b, 0, 0) == 0 ? 9 : 0;
@@ -361,6 +362,7 @@ static int keep(const char *q, char *data, long n) {
         if (sscanf(q + 11, "png/%ld ", &day) == 1 && day > 0) {
             size_t k = unbase64(data); snprintf(name, sizeof name, BASE "/lock-d%ld.png", day);
             lock_clear(zone_now() / 86400);
+            if (k > 100) { unsigned char *u = (unsigned char *)data; char t[90]; snprintf(t, sizeof t, "picture is %d by %d", u[18] << 8 | u[19], u[22] << 8 | u[23]); note(t); }
             return k > 100 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8) && put_file(name, data, k);
         }
         if (sscanf(q + 11, "grey/%ld ", &day) == 1 && day > 0) { /* plain grey dots, 1072 by 1448 */

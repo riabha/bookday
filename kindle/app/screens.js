@@ -228,5 +228,20 @@ var Screens = (function () {
     canvas.width = width; canvas.height = Math.round(H * s);
     g.fillStyle = "#fff"; g.fillRect(0, 0, canvas.width, canvas.height); g.scale(s, s); get(id, c).draw(g, c);
   }
-  return { list: list, clocks: clocks, boards: clocks.concat(list), places: places, draw: draw };
+  // The wide picture at the top of Home. Always light, so the clock is easy to read.
+  function banner(canvas, c, part) {
+    var g = canvas.getContext("2d"), h = Math.round(W * part), t = c.hh + c.mm / 60, day = t >= 6 && t < 18, f = day ? (t - 6) / 12 : ((t + 6) % 24) / 12, i, k, x, y, sky = c.wx ? c.wx.sky : "", tone = day ? ["#d6d6d6", "#bdbdbd", "#9c9c9c"] : ["#c4c4c4", "#a6a6a6", "#7f7f7f"];
+    canvas.width = W; canvas.height = h;
+    g.fillStyle = day ? "#f3f3f3" : "#e2e2e2"; g.fillRect(0, 0, W, h);
+    x = 640 + f * 330; y = h * 0.66 - Math.sin(f * Math.PI) * h * 0.38;
+    if (day) { disc(g, x, y, 74, "#e6e6e6"); disc(g, x, y, 50, "#fff"); } else { for (i = 0; i < 26; i++) { disc(g, 420 + (i * 197) % 640, 18 + (i * 83) % (h * 0.5), i % 4 ? 2 : 4, "#fff"); } disc(g, x, y, 48, "#fff"); disc(g, x + 20, y - 12, 42, "#e2e2e2"); }
+    if (/cloud|Rain|rain|Shower|shower|Drizzle|Cloudy|Thunder|Fog/i.test(sky)) { for (k = 0; k < 2; k++) { x = 690 + k * 215; y = h * (0.3 + k * 0.13); g.fillStyle = "#fff"; disc(g, x, y, 34, "#fff"); disc(g, x + 42, y - 16, 44, "#fff"); disc(g, x + 90, y, 32, "#fff"); g.fillRect(x, y, 90, 33); if (/Rain|Shower|shower|Drizzle|Thunder/.test(sky)) { g.strokeStyle = "#9a9a9a"; g.lineWidth = 4; for (i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x + i * 28, y + 50); g.lineTo(x - 10 + i * 28, y + 78); g.stroke(); } } } }
+    for (k = 0; k < 3; k++) {
+      g.fillStyle = tone[k]; g.beginPath(); g.moveTo(0, h);
+      for (x = 0; x <= W; x += 8) { g.lineTo(x, h * (0.84 + k * 0.055) - h * (0.13 - k * 0.03) * (0.5 * Math.sin(x / (170 - k * 30) + k * 2.2 + 3.6) + 0.3 * Math.sin(x / 67 + k) + 0.6 * x / W - 0.3)); }
+      g.lineTo(W, h); g.closePath(); g.fill();
+    }
+    if (day) { g.strokeStyle = "#777"; g.lineWidth = 3; for (i = 0; i < 3; i++) { x = 520 + i * 52; y = h * 0.34 + (i % 2) * 22; g.beginPath(); g.moveTo(x - 15, y - 7); g.quadraticCurveTo(x - 6, y - 12, x, y); g.quadraticCurveTo(x + 6, y - 12, x + 15, y - 7); g.stroke(); } }
+  }
+  return { banner: banner, list: list, clocks: clocks, boards: clocks.concat(list), places: places, draw: draw };
 }());
