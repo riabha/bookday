@@ -17,6 +17,11 @@ if [ -f "$B/extras.tar.gz" ]; then
     tar xzf "$B/extras.tar.gz" -C "$B" && rm -f "$B/extras.tar.gz" || say "could not unpack the pictures"
 fi
 
+# The icon in the library.
+[ -f "$B/BookDay.sh" ] && ! cmp -s "$B/BookDay.sh" /mnt/us/documents/BookDay.sh && cp "$B/BookDay.sh" /mnt/us/documents/BookDay.sh
+# Left over from earlier versions.
+rm -f "$B/remove-koreader.sh" /mnt/us/addons.tar.gz /mnt/us/addons-log.txt /mnt/us/bookday-test.txt
+
 mkdir -p "$V" /var/local/mesquite
 if ! cmp -s "$B/bookdayd" "$V/bookdayd"; then
     killall bookdayd 2>/dev/null; sleep 1

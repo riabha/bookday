@@ -1,5 +1,0 @@
-return {
-    fullname = "BookDay",
-    description = "Your books and your day: a calm home screen for Kindle.",
-    version = "1.3.0",
-}

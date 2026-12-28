@@ -1,6 +1,7 @@
 /* bookdayd: small helper for BookDay running directly on the Kindle.
    Answers the BookDay page on 127.0.0.1 only, opens books by number,
    brings BookDay back when a book closes, and draws the lock picture. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <dirent.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 
 #ifndef BASE
 #define BASE "/mnt/us/bookday"
@@ -63,20 +65,27 @@ static void active(char *o, int n) { char *a[] = { "lipc-get-prop", "com.lab126.
 
 /* Starts one of BookDay's own scripts and does not wait for it. */
 static void script(const char *name) {
-    char path[200]; snprintf(path, sizeof path, BASE "/%s", name);
+    char line[300]; /* run a copy, because an update replaces the script itself */
+    snprintf(line, sizeof line, "cp " BASE "/%s /tmp/bookday-job.sh && exec sh /tmp/bookday-job.sh", name);
     if (fork() == 0) {
         setsid();
         int z = open("/dev/null", O_RDWR); dup2(z, 0); dup2(z, 1); dup2(z, 2);
         for (int i = 3; i < 64; i++) close(i);
-        execlp("sh", "sh", path, (char *)0); _exit(127);
+        execlp("sh", "sh", "-c", line, (char *)0); _exit(127);
     }
 }
 
-/* Today's lock picture, or the general one. The day follows the zone in BASE/zone.txt (seconds). */
+/* The picture for the lock screen. The page draws lock-day.png (right for one day) or lock-any.png.
+   Without those: a ready-made calendar for the day, then the general picture.
+   The day follows the zone in BASE/zone.txt (seconds). */
 static const char *lock_file(void) {
     static char name[200]; long zone = 0;
     FILE *f = fopen(BASE "/zone.txt", "r"); if (f) { if (fscanf(f, "%ld", &zone) != 1) zone = 0; fclose(f); }
     time_t t = time(0) + zone; struct tm g; gmtime_r(&t, &g);
+    struct stat st;
+    if (access(BASE "/lock-off", F_OK) == 0) return "/nonexistent";
+    if (access(BASE "/lock-any.png", R_OK) == 0) return BASE "/lock-any.png";
+    if (stat(BASE "/lock-day.png", &st) == 0 && (st.st_mtime + zone) / 86400 == t / 86400) return BASE "/lock-day.png";
     snprintf(name, sizeof name, BASE "/lock/%04d%02d%02d.png", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday);
     if (access(name, R_OK)) snprintf(name, sizeof name, BASE "/lock.png");
     return name;
@@ -152,10 +161,12 @@ static void send_books(FILE *o) {
         fprintf(o, "%s{\"n\":%d,\"file\":\"", i ? ",\n" : "", i + 1);
         for (const unsigned char *c = (void *)strrchr(bk[i].path, '/') + 1; *c; c++)
             if (*c < 32 || *c == '"' || *c == '\\') fprintf(o, "\\u%04x", *c); else fputc(*c, o);
-        fprintf(o, "\",\"cover\":\"%s\"}", bk[i].cover);
+        fprintf(o, "\",\"cover\":\"%s\",\"opened\":%ld,\"added\":%ld}", bk[i].cover, bk[i].opened, bk[i].time);
     }
     fprintf(o, "]");
 }
+
+static volatile int *locked; /* shared by the two processes */
 
 /* Lock picture: waits for the Kindle to lock, lets it finish, then draws ours on top. */
 static void lock_loop(void) {
@@ -165,10 +176,10 @@ static void lock_loop(void) {
         char l[256]; int any = 0;
         while (f && fgets(l, sizeof l, f)) {
             any = 1;
-            if (!strstr(l, "goingToScreenSaver")) { note("woke"); continue; }
+            if (!strstr(l, "goingToScreenSaver")) { *locked = 0; continue; }
+            *locked = 1;
             if (now() - last < 3) continue;
             last = now();
-            if (access("/var/tmp/koreader.sh", F_OK) == 0) continue; /* KOReader draws its own */
             const char *pic = lock_file(); char arg[220];
             if (access(pic, R_OK)) continue;
             snprintf(arg, sizeof arg, "file=%s", pic);
@@ -185,6 +196,15 @@ static void lock_loop(void) {
 }
 
 static int armed; static double armed_at; static int seen;
+static char reading[1024]; static double read_for, last_look;
+
+/* Adds the time just read to reading.txt: when, seconds, file. */
+static void save_reading(void) {
+    if (read_for >= 20 && reading[0]) {
+        FILE *f = fopen(BASE "/reading.txt", "a");
+        if (f) { fprintf(f, "%ld\t%d\t%s\n", (long)time(0), (int)read_for, strrchr(reading, '/') + 1); fclose(f); read_for = 0; }
+    }
+}
 
 static int open_book(int n) {
     char u[3300]; int k;
@@ -196,6 +216,7 @@ static int open_book(int n) {
         if ((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || strchr("-._~/", *c)) u[k++] = *c;
         else k += sprintf(u + k, "%%%02X", *c);
     u[k] = 0;
+    save_reading(); read_for = 0; snprintf(reading, sizeof reading, "%s", p);
     armed = 1; seen = 0; armed_at = now();
     start(u);
     FILE *f = fopen(BASE "/opened.txt", "a");
@@ -205,39 +226,117 @@ static int open_book(int n) {
 
 static void watch(void) {
     char a[128], m[256];
+    double t = now();
+    if (seen) { if (*locked) save_reading(); else if (t - last_look < 30) read_for += t - last_look; }
+    last_look = t;
+    if (read_for >= 300) save_reading(); /* so a flat battery loses little */
     active(a, sizeof a);
     if (strstr(a, "reader")) {
         if (!seen) { seen = 1; snprintf(m, sizeof m, "book open after %.1f s", now() - armed_at); note(m); }
     } else if (seen) {
-        armed = 0;
+        armed = 0; save_reading();
         snprintf(m, sizeof m, "book closed, Kindle showed %s, returning to BookDay", a); note(m);
         if (!strstr(a, "bookday")) start(APP);
     } else if (now() - armed_at > 40) { armed = 0; snprintf(m, sizeof m, "book did not open, showing %s", a); note(m); }
 }
 
+static void send_file(FILE *o, const char *name, long most) {
+    FILE *f = fopen(name, "r"); char b[4096]; size_t k; if (!f) return;
+    fseek(f, 0, SEEK_END); long z = ftell(f); fseek(f, z > most ? z - most : 0, SEEK_SET);
+    while ((k = fread(b, 1, sizeof b, f)) > 0) fwrite(b, 1, k, o);
+    fclose(f);
+}
+
+/* Writes beside the old file and then swaps, so a half-written file is never used. */
+static int put_file(const char *name, const void *data, size_t n) {
+    char t[220]; snprintf(t, sizeof t, "%s.new", name);
+    FILE *f = fopen(t, "wb"); if (!f) return 0;
+    int ok = fwrite(data, 1, n, f) == n; ok = !fclose(f) && ok;
+    if (ok) ok = !rename(t, name);
+    if (!ok) unlink(t);
+    return ok;
+}
+
+static size_t unbase64(char *s) {
+    unsigned v = 0; int bits = 0; size_t n = 0;
+    for (unsigned char *c = (unsigned char *)s; *c && *c != '='; c++) {
+        int d = *c >= 'A' && *c <= 'Z' ? *c - 'A' : *c >= 'a' && *c <= 'z' ? *c - 'a' + 26 : *c >= '0' && *c <= '9' ? *c - '0' + 52 : *c == '+' ? 62 : *c == '/' ? 63 : -1;
+        if (d < 0) continue;
+        v = v << 6 | d; bits += 6;
+        if (bits >= 8) { bits -= 8; s[n++] = v >> bits & 255; }
+    }
+    return n;
+}
+
+/* What the page sends to be kept: its settings, or a finished lock picture. */
+static int keep(const char *q, char *data, long n) {
+    if (!strncmp(q, "POST /save ", 11)) return n > 1 && n < 65536 && data[0] == '{' && put_file(BASE "/settings.json", data, n);
+    if (!strncmp(q, "POST /zone ", 11)) { long z = atol(data); char t[32]; if (labs(z) > 60000) return 0; return put_file(BASE "/zone.txt", t, sprintf(t, "%ld\n", z)); }
+    if (!strncmp(q, "POST /lock/", 11)) {
+        if (!strncmp(q + 11, "off ", 4)) return put_file(BASE "/lock-off", "off\n", 4);
+        int any = !strncmp(q + 11, "any ", 4), std = !strncmp(q + 11, "standard ", 9);
+        if (!std) {
+            size_t k = unbase64(data);
+            if (k < 100 || memcmp(data, "\x89PNG\r\n\x1a\n", 8)) return 0;
+            if (!put_file(any ? BASE "/lock-any.png" : BASE "/lock-day.png", data, k)) return 0;
+        }
+        if (!any) unlink(BASE "/lock-any.png");
+        if (std) unlink(BASE "/lock-day.png");
+        unlink(BASE "/lock-off");
+        return 1;
+    }
+    return 0;
+}
+
 static void answer(int c) {
-    char q[2048], body[512] = "ok", r[900]; int n = 0, k;
-    struct timeval tv = { 2, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    while (n < (int)sizeof q - 1 && (k = read(c, q + n, sizeof q - 1 - n)) > 0) { n += k; q[n] = 0; if (strstr(q, "\r\n\r\n")) break; }
-    q[n] = 0;
-    int num = 0, go_home = 0; const char *job = 0; char m[160];
-    if (sscanf(q, "GET /open/%d", &num) == 1) { if (num < 1) strcpy(body, "no"); }
+    static char q[8192]; char body[512] = "ok", r[900], m[160]; int n = 0, k, num = 0, go_home = 0; const char *job = 0, *file = 0, *h;
+    struct timeval tv = { 3, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    q[0] = 0; char *end = 0;
+    while (n < (int)sizeof q - 1 && !end && (k = read(c, q + n, sizeof q - 1 - n)) > 0) { n += k; q[n] = 0; end = strstr(q, "\r\n\r\n"); }
+    if (!end) { close(c); return; }
+    end += 4;
+    /* Only BookDay's own page may ask. A web site in the browser would send its address here. */
+    h = strcasestr(q, "\r\nOrigin:");
+    if (h && h < end) { h += 9; while (*h == ' ') h++; if (strncmp(h, "null", 4) && strncmp(h, "file:", 5)) { close(c); return; } }
+    if (!strncmp(q, "POST ", 5)) {
+        h = strcasestr(q, "\r\nContent-Length:");
+        long want = h && h < end ? atol(h + 17) : 0, got = q + n - end; char *d = want > 0 && want <= 6000000 ? malloc(want + 1) : 0;
+        int ok = 0;
+        if (d) {
+            if (got > want) got = want;
+            memcpy(d, end, got);
+            while (got < want && (k = read(c, d + got, want - got)) > 0) got += k;
+            d[got] = 0;
+            ok = got == want && keep(q, d, got);
+            free(d);
+        }
+        strcpy(body, ok ? "ok" : "no");
+    } else if (sscanf(q, "GET /open/%d", &num) == 1) { if (num < 1) strcpy(body, "no"); }
     else if (!strncmp(q, "GET /home", 9)) go_home = 1;
     else if (!strncmp(q, "GET /update", 11)) job = "update.sh";
-    else if (!strncmp(q, "GET /remove-koreader", 20)) job = "remove-koreader.sh";
     else if (!strncmp(q, "GET /status", 11)) {
         FILE *f = fopen(STATUS, "r"); body[0] = 0;
         if (f) { if (!fgets(body, 200, f)) body[0] = 0; fclose(f); }
-    } else if (!strncmp(q, "GET /books", 10)) {
+    } else if (!strncmp(q, "GET /light/", 11) && q[11] >= '0' && q[11] <= '9') {
+        int v = atoi(q + 11); char t[12]; snprintf(t, sizeof t, "%d", v > 24 ? 24 : v);
+        char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "flIntensity", t, 0 }; run(a, 0, 0);
+    } else if (!strncmp(q, "GET /state", 10)) {
+        char b[32], l[32]; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
+        run(a, b, sizeof b); run(e, l, sizeof l);
+        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1);
+    } else if (sscanf(q, "GET /note/%150[A-Za-z0-9_.-]", m) == 1) { char t[180]; snprintf(t, sizeof t, "page: %s", m); note(t); }
+    else if (!strncmp(q, "GET /books", 10)) file = "";
+    else if (!strncmp(q, "GET /settings", 13)) file = BASE "/settings.json";
+    else if (!strncmp(q, "GET /reading", 12)) file = BASE "/reading.txt";
+    else if (!strncmp(q, "GET /clippings", 14)) file = ROOT "/documents/My Clippings.txt";
+    else if (!strncmp(q, "GET /report", 11)) file = BASE "/report.txt";
+    else strcpy(body, "no");
+    if (file) {
         FILE *o = fdopen(c, "w"); if (!o) { close(c); return; }
         fprintf(o, "HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n\r\n");
-        send_books(o); fclose(o); return;
+        if (file[0]) send_file(o, file, 400000); else send_books(o);
+        fclose(o); return;
     }
-    else if (!strncmp(q, "GET /state", 10)) {
-        char b[32]; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }; run(a, b, sizeof b);
-        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"koreader\":%d}", atoi(b), (long)time(0), access(ROOT "/koreader", F_OK) == 0);
-    } else if (sscanf(q, "GET /note/%150[A-Za-z0-9_.-]", m) == 1) { char t[180]; snprintf(t, sizeof t, "page: %s", m); note(t); }
-    else strcpy(body, "no");
     snprintf(r, sizeof r, "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(body), body);
     if (write(c, r, strlen(r)) < 0) {}
     shutdown(c, SHUT_WR); close(c);
@@ -258,12 +357,15 @@ int main(void) {
     setsid(); if (chdir("/")) {}
     signal(SIGPIPE, SIG_IGN); signal(SIGHUP, SIG_IGN);
     int z = open("/dev/null", O_RDWR); dup2(z, 0); dup2(z, 1); dup2(z, 2);
+    locked = mmap(0, sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (locked == MAP_FAILED) return 1;
+    *locked = 0;
     if (fork() == 0) { close(s); lock_loop(); _exit(0); }
     note("helper started");
     for (;;) {
         while (waitpid(-1, 0, WNOHANG) > 0) {}
         struct pollfd p = { s, POLLIN, 0 };
-        int k = poll(&p, 1, armed ? (seen ? 1500 : 500) : -1);
+        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : -1);
         if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
         else if (armed) watch();
     }

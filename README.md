@@ -1,54 +1,44 @@
+<img src="design/icon.png" width="130" align="right" alt="BookDay icon">
+
 # BookDay
 
 **Your books and your day.** A calm home screen for a jailbroken Kindle.
 
-BookDay is a KOReader add-on. It is new, so expect small problems.
+BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer, and BookDay comes back when you close them. It is new, so expect small problems.
 
-| Home | Books | Today |
-|---|---|---|
-| ![Home page](design/home.png) | ![Books page](design/books.png) | ![Today page](design/today.png) |
-
-## 14 screens
-
-Each one works as a screen saver or as a desk dashboard.
-
-![All fourteen screens](design/all-screens.png)
-
-Mountains, City, River, Big clock, Analog clock, Time in words, Weather, Sun and moon, Month, World clock, Year in dots, Big date, My book and My shelf. Or let BookDay show a different one each day.
+![Home, Books, Today, Highlights, Settings and Lock screen](design/screens.png)
 
 ## What it does
 
-- Kindle books open in the Kindle's own viewer. EPUB copies open in KOReader.
-- Time and weather are fetched online, by themselves or when you ask
-- Can wake the sleeping Kindle every 15 minutes to 3 hours to correct a clock (new, please report problems)
-- Celsius or Fahrenheit, 12-hour or 24-hour clock, any city
-- Optional prayer times and Hijri date, off by default
-- Updates over Wi-Fi, installed only when you choose, with a way back
+- **Home:** clock, weather, the book you are reading and your last books
+- **Books:** everything in your Kindle library, with search, sorting, favourites and finished books
+- **Today:** weather, reading time, a daily goal, days in a row and a line from your own highlights
+- **Lock screens:** Calendar, Today, Weather week, Highlight, My reading, Mountains, Moon, or a different one each day
+- **Settings:** any city, 12-hour or 24-hour clock, Celsius or Fahrenheit, screen light, updates over Wi-Fi, exit
 
 ## Installing
 
 [Step-by-step guide](docs/INSTALL.md), from an ordinary Kindle to BookDay.
 
+## Good to know
+
+- Reading time is counted only for books opened from BookDay.
+- The lock screen is a still picture. BookDay redraws it while it is open, so it does not show a clock.
+- BookDay lists KFX, AZW3, MOBI, PRC and PDF files in the `documents` folder. Send EPUB files with Amazon's Send to Kindle and they arrive in a format the Kindle can open.
+- Made for the Kindle Paperwhite 3 (7th generation), 1072 x 1448. Other sizes are untested.
+
+## How it works
+
+- `kindle/app` is the page, plain HTML and JavaScript, shown by the Kindle's own web view.
+- `native-src/bookdayd.c` is a small helper that only listens on the Kindle itself. Build it with `native-src/build.sh`.
+- None of Amazon's files are replaced.
+- `make-release.sh` builds the downloads in `release`.
+
 ## Planned
 
 - Events and tasks from Google Calendar (read only)
-- Your own cities on the world clock
-- Highlights, and your own pictures as screen savers
-
-## Good to know
-
-- BookDay's screen saver shows while BookDay or KOReader is open. In the Kindle's own viewer, the Kindle shows its own.
-- Designed for the Kindle Paperwhite 3 (7th generation), 1072 x 1448. Other sizes are scaled but untested.
+- Your own pictures as lock screens
 
 ## Privacy
 
-Your city and other settings stay on the Kindle. Your city's position is sent to Open-Meteo to get the weather, and nothing else is sent.
-
-## Without KOReader (test version)
-
-From 1.2.0, **Settings, General, Without KOReader** sets up a BookDay that runs directly on a jailbroken Kindle. Books open without closing anything first, and BookDay comes back when a book is closed. It is an early test: it has the clock, weather, bookshelf and lock picture, and the other pages follow if it works well.
-
-- The page is plain HTML and JavaScript in `bookday.koplugin/native/app`, shown by the Kindle's own web view.
-- `native-src/bookdayd.c` is a small helper. It listens only on the Kindle itself, opens books, watches for a book closing and draws the lock picture. Build it with `native-src/build.sh`.
-- None of Amazon's files are replaced. `remove.sh` takes BookDay's own copy off again.
-- The app settings file follows the one in [KindleForge](https://github.com/KindleTweaks/KindleForge), and the [Penguins Kindle Wiki](https://github.com/penguins184/Penguins-Kindle-Wiki) explains how such apps work.
+Your city, reading time and other settings stay on the Kindle. Your city's position is sent to Open-Meteo to get the weather, and nothing else is sent.
