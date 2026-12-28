@@ -636,6 +636,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
       try { o = JSON.parse(t); for (k in o) { if (o.hasOwnProperty(k)) { S[k] = o[k]; } } } catch (e) {}
       if (!S.fav) { S.fav = {}; } if (!S.done) { S.done = {}; } if (!S.todo) { S.todo = []; } if (!S.notes) { S.notes = []; }
       loaded = t !== null; started = true; if (S.start && S.start !== "home") { go(S.start); } shown(); show();
+      if (loaded && D.version && S.version !== D.version) { if (S.version) { say("BookDay is now " + D.version, 3000); } S.version = D.version; S.newer = ""; save(); }
       note("started_" + window.innerWidth + "x" + window.innerHeight);
     });
   }

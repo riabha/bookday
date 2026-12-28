@@ -48,11 +48,22 @@ sleep 1
 pidof bookdayd >/dev/null 2>&1 || say "the helper did not start"
 
 # The Kindle keeps an app's page in memory. After an update, close the old page so the new one loads.
+# Leave it first: closing the page that is on the screen makes the Kindle show an error.
+ours() { for p in $(pidof mesquite); do grep -q "$ID" "/proc/$p/cmdline" 2>/dev/null && echo "$p"; done; }
 if [ "$(cat "$V/shown.txt" 2>/dev/null)" != "$(cat "$B/version.txt")" ]; then
-    for p in $(pidof mesquite); do
-        grep -q "$ID" "/proc/$p/cmdline" 2>/dev/null && kill "$p" && say "closed the old page"
-    done
-    cp "$B/version.txt" "$V/shown.txt"; sleep 2
+    if [ -n "$(ours)" ]; then
+        case "$(app)" in *bookday*)
+            lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
+            n=0; while [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); case "$(app)" in *bookday*) ;; *) break;; esac; done
+            sleep 2;;
+        esac
+        for p in $(ours); do kill "$p"; done
+        n=0; while [ -n "$(ours)" ] && [ $n -lt 6 ]; do sleep 1; n=$((n + 1)); done
+        for p in $(ours); do kill -9 "$p"; done
+        say "old page closed after $n s, Kindle was showing $(app)"
+        sleep 2
+    fi
+    cp "$B/version.txt" "$V/shown.txt"
 fi
 
 for i in 1 2; do
