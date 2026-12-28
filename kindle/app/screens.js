@@ -27,13 +27,13 @@ var Screens = (function () {
   function isRtl(s) { return /[\u0600-\u06ff\u0750-\u077f]/.test(s); }
 
   function calendar(g, c) {
-    var first = (new Date(Date.UTC(c.y, c.m, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(c.y, c.m + 1, 0)).getUTCDate(), d, n, x, y, on, L = "MTWTFSS";
+    var first = (new Date(Date.UTC(c.y, c.m, 1)).getUTCDay() + (c.sunday ? 0 : 6)) % 7, days = new Date(Date.UTC(c.y, c.m + 1, 0)).getUTCDate(), d, n, x, y, on, L = c.sunday ? "SMTWTFS" : "MTWTFSS";
     text(g, c.month, 60, 170, 130, { bold: true }); text(g, String(c.y), W - 64, 165, 60, { align: "right", color: "#3c3c3c" });
     for (d = 0; d < 7; d++) { text(g, L.charAt(d), 64 + (d + 0.5) * 135, 296, 38, { align: "center", color: "#505050" }); }
     for (d = 1; d <= days; d++) {
       n = first + d - 1; x = 64 + (n % 7 + 0.5) * 135; y = 340 + Math.floor(n / 7) * 134; on = d === c.d;
       if (on) { g.fillStyle = "#000"; round(g, x - 56, y - 18, 112, 104, 20); }
-      text(g, String(d), x, y + 53, 58, { align: "center", bold: on, color: on ? "#fff" : n % 7 > 4 ? "#6e6e6e" : "#000" });
+      text(g, String(d), x, y + 53, 58, { align: "center", bold: on, color: on ? "#fff" : (c.sunday ? n % 7 === 0 || n % 7 === 6 : n % 7 > 4) ? "#6e6e6e" : "#000" });
     }
     rule(g, 1180);
     text(g, c.day + " " + c.d, 64, 1256, 56, { bold: true });
@@ -113,9 +113,16 @@ var Screens = (function () {
     text(g, name, W / 2, 1050, 84, { bold: true, align: "center" }); text(g, lit + "% lit", W / 2, 1130, 48, { align: "center", color: "#3c3c3c" });
     text(g, c.day + ", " + c.d + " " + c.month, W / 2, 1330, 48, { align: "center" });
   }
+  function todo(g, c) {
+    var i, y;
+    text(g, "To do", 60, 170, 110, { bold: true }); text(g, c.day + ", " + c.d + " " + c.month + (c.wx ? ", " + c.wx.temp + "\u00b0" : ""), 64, 240, 46, { color: "#505050" });
+    if (!c.todo.length) { rule(g, 300); text(g, "All done", 64, 400, 64); }
+    for (i = 0; i < Math.min(9, c.todo.length); i++) { y = 300 + i * 122; rule(g, y); g.strokeStyle = "#000"; g.lineWidth = 4; g.strokeRect(68, y + 38, 46, 46); text(g, c.todo[i].t, 150, y + 80, 48, { width: 850 }); }
+    if (c.todo.length > 9) { text(g, "and " + (c.todo.length - 9) + " more", 64, 1430, 36, { color: "#505050" }); }
+  }
   var list = [
     { id: "calendar", name: "Calendar", draw: calendar }, { id: "today", name: "Today", draw: today }, { id: "week", name: "Weather week", draw: week }, { id: "highlight", name: "Highlight", draw: highlight },
-    { id: "reading", name: "My reading", draw: reading }, { id: "mountains", name: "Mountains", draw: mountains }, { id: "moon", name: "Moon", draw: moon }
+    { id: "reading", name: "My reading", draw: reading }, { id: "mountains", name: "Mountains", draw: mountains }, { id: "moon", name: "Moon", draw: moon }, { id: "todo", name: "To do", draw: todo }
   ];
   function get(id, c) { var i; if (id === "mix") { return list[Math.floor(Date.UTC(c.y, c.m, c.d) / 86400000) % list.length]; } for (i = 0; i < list.length; i++) { if (list[i].id === id) { return list[i]; } } return list[0]; }
   function draw(canvas, id, c, width) {

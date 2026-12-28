@@ -12,7 +12,7 @@
 #define TAG "ID:com.bookday.app"
 #define FULL_OFF BASE "/fullscreen-off"
 
-static int xs = -1; static uint32_t xroot, a_net, a_utf8, xwin; static int xgone;
+static int xs = -1; static uint32_t xbase, xroot, a_net, a_utf8, xwin; static int xgone;
 
 static int xread(void *p, int n) { char *c = p; while (n > 0) { int k = read(xs, c, n); if (k < 0 && errno == EINTR) continue; if (k <= 0) return 0; c += k; n -= k; } return 1; }
 static int xsend(const void *p, int n) { const char *c = p; while (n > 0) { int k = write(xs, c, n); if (k < 0 && errno == EINTR) continue; if (k <= 0) return 0; c += k; n -= k; } return 1; }
@@ -46,7 +46,7 @@ static int xconnect(void) {
     xs = socket(AF_UNIX, SOCK_STREAM, 0);
     if (xs < 0 || connect(xs, (void *)&a, sizeof a) || !xsend(hello, 12) || !xread(h, 8) || h[0] != 1) return 0;
     memcpy(&n, h + 6, 2); d = malloc(n * 4); if (!d || !xread(d, n * 4)) return 0;
-    memcpy(&v, d + 16, 2); memcpy(&xroot, d + 32 + (v + 3) / 4 * 4 + d[21] * 8, 4); free(d);
+    memcpy(&xbase, d + 4, 4); memcpy(&v, d + 16, 2); memcpy(&xroot, d + 32 + (v + 3) / 4 * 4 + d[21] * 8, 4); free(d);
     a_net = xatom("_NET_WM_NAME"); a_utf8 = xatom("UTF8_STRING");
     return a_net && xwatch(xroot, 1 << 19); /* tells when windows appear */
 }
@@ -90,4 +90,24 @@ static void full_loop(void) {
         }
 again:  sleep(1);
     }
+}
+
+/* A plain white window above everything while the Kindle is locked. It keeps the bars and other
+   apps from painting over the lock picture, and catches stray taps. Uses its own connection. */
+static uint32_t shield;
+static void shield_up(int w, int h) {
+    uint32_t id;
+    if (xs >= 0) close(xs);
+    if (!xconnect()) { xs = -1; shield = 0; return; }
+    id = xbase | 1;
+    uint32_t c[10] = { 1 | 10 << 16, id, xroot, 0, (uint32_t)w | (uint32_t)h << 16, 0 | 1 << 16, 0, 1 << 1 | 1 << 9, 0xffffff, 1 };
+    uint32_t m[2] = { 8 | 2 << 16, id }, r[4] = { 12 | 4 << 16, id, 1 << 6, 0 }, f[1] = { 43 | 1 << 16 };
+    unsigned char a[32], *d;
+    if (xsend(c, 40) && xsend(m, 8) && xsend(r, 16) && xsend(f, 4) && xreply(a, &d) >= 0) { free(d); shield = id; } /* the last request waits until it is done */
+}
+static void shield_down(void) {
+    if (!shield) return;
+    uint32_t r[2] = { 4 | 2 << 16, shield }, f[1] = { 43 | 1 << 16 }; unsigned char a[32], *d;
+    if (xsend(r, 8) && xsend(f, 4) && xreply(a, &d) >= 0) free(d);
+    close(xs); xs = -1; shield = 0;
 }

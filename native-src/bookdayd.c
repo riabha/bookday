@@ -18,6 +18,7 @@
 #include <dirent.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/mman.h>
 
 #ifndef BASE
@@ -41,9 +42,10 @@ static void note(const char *s) {
 }
 
 /* Runs a program without a shell. Returns its first line in out, if asked. */
-static void run(char *const av[], char *out, int n) {
+static int run(char *const av[], char *out, int n) {
+    int st = -1;
     int p[2]; if (out) out[0] = 0;
-    if (pipe(p)) return;
+    if (pipe(p)) return -1;
     pid_t c = fork();
     if (c == 0) {
         int z = open("/dev/null", O_RDWR);
@@ -57,7 +59,8 @@ static void run(char *const av[], char *out, int n) {
         for (int i = 0; i < k; i++) if (out && got < n - 1) out[got++] = b[i];
     close(p[0]);
     if (out) { out[got] = 0; out[strcspn(out, "\r\n")] = 0; }
-    if (c > 0) waitpid(c, 0, 0);
+    if (c > 0) waitpid(c, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 static void start(const char *uri) { char *a[] = { "lipc-set-prop", "com.lab126.appmgrd", "start", (char *)uri, 0 }; run(a, 0, 0); }
@@ -170,30 +173,74 @@ static void send_books(FILE *o) {
 
 static volatile int *locked; /* shared by the two processes */
 
-/* Lock picture: waits for the Kindle to lock, lets it finish, then draws ours on top. */
+/* Amazon's own lock screen parts. They are switched off while BookDay's is on, so they cannot
+   paint over it, and switched on again when the person chooses Amazon's own. A restart of the
+   Kindle also brings them back. */
+static void amazon_lock(int on) {
+    static const char *part[] = { "screensaver", "ad_screensaver" };
+    char have[600]; char *g[] = { "lipc-get-prop", "com.lab126.blanket", "load", 0 };
+    run(g, have, sizeof have);
+    for (int i = 0; i < 2; i++) {
+        int loaded = 0; size_t n = strlen(part[i]);
+        for (char *p = have; (p = strstr(p, part[i])); p += n) if ((p == have || p[-1] == ' ' || p[-1] == '[') && (!p[n] || p[n] == ' ' || p[n] == ']')) loaded = 1;
+        if (i == 1 && on) continue; /* offers are not brought back */
+        if (loaded == on) continue;
+        char *a[] = { "lipc-set-prop", "com.lab126.blanket", on ? "load" : "unload", (char *)part[i], 0 };
+        int k = run(a, 0, 0); char m[160];
+        snprintf(m, sizeof m, "Amazon lock part %s %s%s", part[i], on ? "on" : "off", k ? ", refused" : ""); note(m);
+    }
+}
+
+static int draw_lock(const char *pic, int flash) {
+    static const char *tool[] = { "/var/local/bookday/fbink", BASE "/fbink", ROOT "/libkh/bin/fbink" };
+    char arg[260]; snprintf(arg, sizeof arg, "file=%s", pic);
+    for (int i = 0; i < 3; i++) if (access(tool[i], X_OK) == 0) {
+        char *a[] = { (char *)tool[i], "-q", "-g", arg, flash ? "-f" : 0, 0 };
+        if (run(a, 0, 0) == 0) return i + 1;
+    }
+    char *b[] = { "/usr/sbin/eips", flash ? "-f" : "-g", flash ? "-g" : (char *)pic, flash ? (char *)pic : 0, 0 };
+    return run(b, 0, 0) == 0 ? 9 : 0;
+}
+
+static void asleep(const char *why) {
+    char m[200]; const char *pic = lock_file();
+    if (*locked) return;
+    *locked = 1;
+    if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
+    usleep(500000); shield_up(1072, 1448); usleep(700000);
+    int k = draw_lock(pic, 1);
+    snprintf(m, sizeof m, "locked (%s), %s %s by %d, cover %s", why, strrchr(pic, '/') + 1, k ? "drawn" : "NOT drawn", k, shield ? "up" : "missing"); note(m);
+    sleep(3); if (*locked && k) draw_lock(pic, 0); /* in case something painted late */
+}
+static void awake(void) { if (*locked) { *locked = 0; shield_down(); note("unlocked"); } }
+
+/* Waits for the Kindle to lock and unlock. */
 static void lock_loop(void) {
-    double last = 0;
-    for (;;) {
-        FILE *f = popen("lipc-wait-event -m -s 0 com.lab126.powerd goingToScreenSaver,outOfScreenSaver 2>/dev/null", "r");
-        char l[256]; int any = 0;
-        while (f && fgets(l, sizeof l, f)) {
-            any = 1;
-            if (!strstr(l, "goingToScreenSaver")) { *locked = 0; continue; }
-            *locked = 1;
-            if (now() - last < 3) continue;
-            last = now();
-            const char *pic = lock_file(); char arg[220];
-            if (access(pic, R_OK)) continue;
-            snprintf(arg, sizeof arg, "file=%s", pic);
+    static const char *how[] = { "lipc-wait-event -m -s 0", "lipc-wait-event -m" };
+    int quick = 0;
+    for (int turn = 0;; turn++) {
+        char cmd[200], l[256]; int any = 0; double t = now();
+        amazon_lock(access(BASE "/lock-off", F_OK) == 0);
+        if (quick < 4) {
+            snprintf(cmd, sizeof cmd, "%s com.lab126.powerd goingToScreenSaver,outOfScreenSaver,readyToSuspend 2>&1", how[turn % 2]);
+            FILE *f = popen(cmd, "r");
+            while (f && fgets(l, sizeof l, f)) {
+                any = 1;
+                if (strstr(l, "outOf")) awake();
+                else if (strstr(l, "goingTo")) asleep("signal");
+                else if (strstr(l, "readyTo")) asleep("suspend signal");
+                else { l[strcspn(l, "\r\n")] = 0; note(l); }
+            }
+            int st = f ? pclose(f) : -1;
+            if (now() - t < 20) { quick++; snprintf(l, sizeof l, "lock signal ended early (%d)%s", st, any ? "" : ", nothing heard"); note(l); }
+            else quick = 0;
             sleep(2);
-            char *a[] = { "/var/local/bookday/fbink", "-q", "-c", "-f", "-g", arg, 0 };
-            char *b[] = { "/usr/sbin/eips", "-f", "-g", (char *)pic, 0 };
-            int fb = access(a[0], X_OK) == 0;
-            run(fb ? a : b, 0, 0);
-            note(fb ? "lock picture drawn" : "lock picture drawn (eips)");
+        } else { /* the signals do not work here, so ask every few seconds */
+            char w[64], *g[] = { "lipc-get-prop", "com.lab126.powerd", "state", 0 };
+            run(g, w, sizeof w);
+            if (strcasestr(w, "screensaver") || strcasestr(w, "suspend")) asleep(w); else awake();
+            sleep(3);
         }
-        if (f) pclose(f);
-        if (!any) sleep(30);
     }
 }
 
@@ -238,7 +285,7 @@ static void watch(void) {
     } else if (seen) {
         armed = 0; save_reading();
         snprintf(m, sizeof m, "book closed, Kindle showed %s, returning to BookDay", a); note(m);
-        if (!strstr(a, "bookday")) start(APP);
+        if (!strstr(a, "bookday") && access(BASE "/no-return", F_OK)) start(APP);
     } else if (now() - armed_at > 40) { armed = 0; snprintf(m, sizeof m, "book did not open, showing %s", a); note(m); }
 }
 
@@ -275,7 +322,7 @@ static int keep(const char *q, char *data, long n) {
     if (!strncmp(q, "POST /save ", 11)) return n > 1 && n < 65536 && data[0] == '{' && put_file(BASE "/settings.json", data, n);
     if (!strncmp(q, "POST /zone ", 11)) { long z = atol(data); char t[32]; if (labs(z) > 60000) return 0; return put_file(BASE "/zone.txt", t, sprintf(t, "%ld\n", z)); }
     if (!strncmp(q, "POST /lock/", 11)) {
-        if (!strncmp(q + 11, "off ", 4)) return put_file(BASE "/lock-off", "off\n", 4);
+        if (!strncmp(q + 11, "off ", 4)) { int ok = put_file(BASE "/lock-off", "off\n", 4); amazon_lock(1); return ok; }
         int any = !strncmp(q + 11, "any ", 4), std = !strncmp(q + 11, "standard ", 9);
         if (!std) {
             size_t k = unbase64(data);
@@ -284,7 +331,7 @@ static int keep(const char *q, char *data, long n) {
         }
         if (!any) unlink(BASE "/lock-any.png");
         if (std) unlink(BASE "/lock-day.png");
-        unlink(BASE "/lock-off");
+        unlink(BASE "/lock-off"); amazon_lock(0);
         return 1;
     }
     return 0;
@@ -328,12 +375,19 @@ static void answer(int c) {
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
     } else if (!strncmp(q, "GET /clean", 10)) {
         char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 }; run(a, 0, 0);
-    } else if (!strncmp(q, "GET /kindle-settings", 20)) start("app://com.lab126.booklet.settings");
+    } else if (sscanf(q, "GET /app/%20[a-z]", m) == 1) {
+        static const char *app[][2] = { { "settings", "app://com.lab126.booklet.settings" }, { "store", "app://com.lab126.store" }, { "browser", "app://com.lab126.browser" } };
+        strcpy(body, "no");
+        for (int i = 0; i < 3; i++) if (!strcmp(m, app[i][0])) { start(app[i][1]); strcpy(body, "ok"); }
+    } else if (!strncmp(q, "GET /return/", 12)) { if (q[12] == '0') put_file(BASE "/no-return", "1\n", 2); else unlink(BASE "/no-return"); }
+    else if (!strncmp(q, "GET /restart-kindle", 19)) { char *a[] = { "reboot", 0 }; note("restarting the Kindle"); run(a, 0, 0); }
+    else if (!strncmp(q, "GET /trylock", 12)) { const char *pic = lock_file(); if (access(pic, R_OK)) strcpy(body, "no"); else { int k = draw_lock(pic, 1); char t[80]; snprintf(t, sizeof t, "try picture by %d", k); note(t); if (!k) strcpy(body, "no"); } }
     else if (!strncmp(q, "GET /full/", 10)) { if (q[10] == '0') put_file(FULL_OFF, "off\n", 4); else unlink(FULL_OFF); }
     else if (!strncmp(q, "GET /state", 10)) {
         char b[32], l[32], w[40], *f[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }, on[16], *g[] = { "lipc-get-prop", "com.lab126.cmd", "wirelessEnable", 0 }; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
         run(a, b, sizeof b); run(e, l, sizeof l); run(f, w, sizeof w); run(g, on, sizeof on);
-        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d,\"wifi\":%d}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1, !strcmp(w, "CONNECTED") ? 2 : atoi(on) > 0);
+        struct statvfs v; long fr = 0, al = 0; if (!statvfs(ROOT, &v)) { fr = (long)((double)v.f_bavail * v.f_frsize / 1048576); al = (long)((double)v.f_blocks * v.f_frsize / 1048576); }
+        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d,\"wifi\":%d,\"free\":%ld,\"all\":%ld}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1, !strcmp(w, "CONNECTED") ? 2 : atoi(on) > 0, fr, al);
     } else if (sscanf(q, "GET /note/%150[A-Za-z0-9_.-]", m) == 1) { char t[180]; snprintf(t, sizeof t, "page: %s", m); note(t); }
     else if (!strncmp(q, "GET /books", 10)) file = "";
     else if (!strncmp(q, "GET /settings", 13)) file = BASE "/settings.json";
