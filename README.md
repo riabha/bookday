@@ -12,12 +12,13 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 
 - **Home:** clock, weather, the book you are reading and your last books
 - **Books:** everything in your Kindle library as covers or a list, with a page slider, search, sorting, favourites and finished books
-- **Apps:** Calendar, Weather, To do, Highlights, My reading, Calculator, and links to the Kindle Store, browser and settings
+- **Apps:** Calendar, Weather, World clock, To do, Notes, Highlights, My words, My reading, Timer, Calculator, Converter, 2048, a random book, and links to the Kindle Store, browser and settings
 - **Today:** weather, reading time, a daily goal, days in a row and a line from your own highlights
-- **Lock screens:** Calendar, Today, Weather week, Highlight, My reading, Mountains, Moon, To do, or a different one each day
+- **Lock screens:** fifteen choices, such as Calendar, Weather week, Highlight, City, River, Year in dots and To do. See each one large, then save it.
+- **Dashboard:** a screen that stays on, with clocks, a family board and all the lock screens
 - **Drop-down menu:** tap or swipe down at the top for light, Wi-Fi, sleep, clean screen, search, lock screen, Kindle settings and exit
 - **Full screen:** Amazon's bar is hidden in BookDay, and can be turned back on
-- **Settings:** Wi-Fi, display and light, lock screen, home page, reading, date, time and city, battery and storage, system and updates, help
+- **Settings:** Wi-Fi, display and light, lock screen, dashboard, home page, reading, date, time and city, battery and storage, privacy, system and updates, help
 
 ## Installing
 
@@ -26,7 +27,7 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 ## Good to know
 
 - Reading time is counted only for books opened from BookDay.
-- The lock screen is a still picture. BookDay redraws it while it is open, so it does not show a clock.
+- The lock screen is a still picture. BookDay draws the next days ahead and the Kindle can wake at midnight to change the date. Clocks are in the dashboard.
 - BookDay lists KFX, AZW3, MOBI, PRC and PDF files in the `documents` folder. Send EPUB files with Amazon's Send to Kindle and they arrive in a format the Kindle can open.
 - Made for the Kindle Paperwhite 3 (7th generation), 1072 x 1448. Other sizes are untested.
 

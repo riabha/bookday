@@ -80,20 +80,38 @@ static void script(const char *name) {
     }
 }
 
-/* The picture for the lock screen. The page draws lock-day.png (right for one day) or lock-any.png.
-   Without those: a ready-made calendar for the day, then the general picture.
-   The day follows the zone in BASE/zone.txt (seconds). */
+static long zone_now(void) {
+    long zone = 0; FILE *f = fopen(BASE "/zone.txt", "r");
+    if (f) { if (fscanf(f, "%ld", &zone) != 1) zone = 0; fclose(f); }
+    return time(0) + zone;
+}
+
+/* The picture for the lock screen. The page draws lock-d<day number>.png for today and the next days.
+   Without today's: a ready-made calendar if Calendar is chosen, then the newest one, then the general one. */
 static const char *lock_file(void) {
-    static char name[200]; long zone = 0;
-    FILE *f = fopen(BASE "/zone.txt", "r"); if (f) { if (fscanf(f, "%ld", &zone) != 1) zone = 0; fclose(f); }
-    time_t t = time(0) + zone; struct tm g; gmtime_r(&t, &g);
-    struct stat st;
+    static char name[300]; long t = zone_now(), day = t / 86400, best = 0; char style[24] = "calendar";
     if (access(BASE "/lock-off", F_OK) == 0) return "/nonexistent";
-    if (access(BASE "/lock-any.png", R_OK) == 0) return BASE "/lock-any.png";
-    if (stat(BASE "/lock-day.png", &st) == 0 && (st.st_mtime + zone) / 86400 == t / 86400) return BASE "/lock-day.png";
-    snprintf(name, sizeof name, BASE "/lock/%04d%02d%02d.png", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday);
-    if (access(name, R_OK)) snprintf(name, sizeof name, BASE "/lock.png");
+    snprintf(name, sizeof name, BASE "/lock-d%ld.png", day);
+    if (access(name, R_OK) == 0) return name;
+    FILE *f = fopen(BASE "/lock-style.txt", "r"); if (f) { if (!fgets(style, sizeof style, f)) style[0] = 0; fclose(f); }
+    if (!strncmp(style, "calendar", 8)) {
+        struct tm g; time_t q = t; gmtime_r(&q, &g);
+        snprintf(name, sizeof name, BASE "/lock/%04d%02d%02d.png", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday);
+        if (access(name, R_OK) == 0) return name;
+    }
+    DIR *d = opendir(BASE); struct dirent *e; long n;
+    while (d && (e = readdir(d))) if (sscanf(e->d_name, "lock-d%ld.png", &n) == 1 && !strstr(e->d_name, ".new") && n > best) best = n;
+    if (d) closedir(d);
+    if (best) snprintf(name, sizeof name, BASE "/lock-d%ld.png", best); else snprintf(name, sizeof name, BASE "/lock.png");
     return name;
+}
+
+/* Removes drawn pictures: all of them, or only those of days gone by. */
+static void lock_clear(long before) {
+    DIR *d = opendir(BASE); struct dirent *e; long n; char p[300];
+    while (d && (e = readdir(d))) if (sscanf(e->d_name, "lock-d%ld.png", &n) == 1 && n < before) { snprintf(p, sizeof p, BASE "/lock-d%ld.png", n); unlink(p); }
+    if (d) closedir(d);
+    unlink(BASE "/lock-day.png"); unlink(BASE "/lock-any.png");
 }
 
 /* ---- The bookshelf ---- */
@@ -202,15 +220,28 @@ static int draw_lock(const char *pic, int flash) {
     return run(b, 0, 0) == 0 ? 9 : 0;
 }
 
+static char drawn[300];
 static void asleep(const char *why) {
-    char m[200]; const char *pic = lock_file();
+    char m[400]; const char *pic = lock_file();
     if (*locked) return;
     *locked = 1;
     if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
-    usleep(500000); shield_up(1072, 1448); usleep(700000);
+    usleep(500000); shield_up(1072, 1448); usleep(700000); snprintf(drawn, sizeof drawn, "%s", pic);
     int k = draw_lock(pic, 1);
     snprintf(m, sizeof m, "locked (%s), %s %s by %d, cover %s", why, strrchr(pic, '/') + 1, k ? "drawn" : "NOT drawn", k, shield ? "up" : "missing"); note(m);
     sleep(3); if (*locked && k) draw_lock(pic, 0); /* in case something painted late */
+}
+/* Just before the deep sleep: ask to be woken shortly after midnight, so the date stays right. */
+static void plan_midnight(void) {
+    char t[24]; long left = 86400 - zone_now() % 86400 + 90;
+    if (access(BASE "/no-midnight", F_OK) == 0) return;
+    snprintf(t, sizeof t, "%ld", left); char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "rtcWakeup", t, 0 };
+    if (run(a, 0, 0)) note("no midnight wake");
+}
+static void new_day(void) {
+    const char *pic = lock_file();
+    if (!*locked || !strcmp(pic, drawn) || access(pic, R_OK)) return;
+    snprintf(drawn, sizeof drawn, "%s", pic); note(draw_lock(pic, 1) ? "new day drawn" : "new day NOT drawn");
 }
 static void awake(void) { if (*locked) { *locked = 0; shield_down(); note("unlocked"); } }
 
@@ -222,13 +253,14 @@ static void lock_loop(void) {
         char cmd[200], l[256]; int any = 0; double t = now();
         amazon_lock(access(BASE "/lock-off", F_OK) == 0);
         if (quick < 4) {
-            snprintf(cmd, sizeof cmd, "%s com.lab126.powerd goingToScreenSaver,outOfScreenSaver,readyToSuspend 2>&1", how[turn % 2]);
+            snprintf(cmd, sizeof cmd, "%s com.lab126.powerd goingToScreenSaver,outOfScreenSaver,readyToSuspend,wakeupFromSuspend 2>&1", how[turn % 2]);
             FILE *f = popen(cmd, "r");
             while (f && fgets(l, sizeof l, f)) {
                 any = 1;
                 if (strstr(l, "outOf")) awake();
                 else if (strstr(l, "goingTo")) asleep("signal");
-                else if (strstr(l, "readyTo")) asleep("suspend signal");
+                else if (strstr(l, "readyTo")) { asleep("suspend signal"); plan_midnight(); }
+                else if (strstr(l, "wakeupFrom")) { sleep(1); new_day(); }
                 else { l[strcspn(l, "\r\n")] = 0; note(l); }
             }
             int st = f ? pclose(f) : -1;
@@ -249,6 +281,7 @@ static char reading[1024]; static double read_for, last_look;
 
 /* Adds the time just read to reading.txt: when, seconds, file. */
 static void save_reading(void) {
+    if (access(BASE "/no-count", F_OK) == 0) read_for = 0;
     if (read_for >= 20 && reading[0]) {
         FILE *f = fopen(BASE "/reading.txt", "a");
         if (f) { fprintf(f, "%ld\t%d\t%s\n", (long)time(0), (int)read_for, strrchr(reading, '/') + 1); fclose(f); read_for = 0; }
@@ -322,19 +355,31 @@ static int keep(const char *q, char *data, long n) {
     if (!strncmp(q, "POST /save ", 11)) return n > 1 && n < 65536 && data[0] == '{' && put_file(BASE "/settings.json", data, n);
     if (!strncmp(q, "POST /zone ", 11)) { long z = atol(data); char t[32]; if (labs(z) > 60000) return 0; return put_file(BASE "/zone.txt", t, sprintf(t, "%ld\n", z)); }
     if (!strncmp(q, "POST /lock/", 11)) {
+        long day; char name[200];
         if (!strncmp(q + 11, "off ", 4)) { int ok = put_file(BASE "/lock-off", "off\n", 4); amazon_lock(1); return ok; }
-        int any = !strncmp(q + 11, "any ", 4), std = !strncmp(q + 11, "standard ", 9);
-        if (!std) {
-            size_t k = unbase64(data);
-            if (k < 100 || memcmp(data, "\x89PNG\r\n\x1a\n", 8)) return 0;
-            if (!put_file(any ? BASE "/lock-any.png" : BASE "/lock-day.png", data, k)) return 0;
+        if (!strncmp(q + 11, "style ", 6)) { unlink(BASE "/lock-off"); amazon_lock(0); lock_clear(0x7fffffff); return n < 20 && put_file(BASE "/lock-style.txt", data, n); }
+        if (sscanf(q + 11, "png/%ld ", &day) == 1 && day > 0) {
+            size_t k = unbase64(data); snprintf(name, sizeof name, BASE "/lock-d%ld.png", day);
+            lock_clear(zone_now() / 86400);
+            return k > 100 && !memcmp(data, "\x89PNG\r\n\x1a\n", 8) && put_file(name, data, k);
         }
-        if (!any) unlink(BASE "/lock-any.png");
-        if (std) unlink(BASE "/lock-day.png");
-        unlink(BASE "/lock-off"); amazon_lock(0);
-        return 1;
+        if (sscanf(q + 11, "grey/%ld ", &day) == 1 && day > 0) { /* plain grey dots, 1072 by 1448 */
+            const char *top = "P5\n1072 1448\n255\n"; size_t k = unbase64(data), t = strlen(top); snprintf(name, sizeof name, BASE "/lock-d%ld.png", day);
+            if (k != 1072 * 1448) return 0;
+            memmove(data + t, data, k); memcpy(data, top, t); /* base64 is a third longer, so there is room */
+            return put_file(name, data, k + t);
+        }
+        return 0;
     }
     return 0;
+}
+
+/* Keeps the Kindle on for the dashboard. The page asks again every minute. If it stops asking, this ends by itself. */
+static double awake_until;
+static void keep_awake(int on) {
+    char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", on ? "1" : "0", 0 };
+    if (on != (awake_until > 0)) run(a, 0, 0);
+    awake_until = on ? now() + 200 : 0;
 }
 
 static void answer(int c) {
@@ -381,13 +426,22 @@ static void answer(int c) {
         for (int i = 0; i < 3; i++) if (!strcmp(m, app[i][0])) { start(app[i][1]); strcpy(body, "ok"); }
     } else if (!strncmp(q, "GET /return/", 12)) { if (q[12] == '0') put_file(BASE "/no-return", "1\n", 2); else unlink(BASE "/no-return"); }
     else if (!strncmp(q, "GET /restart-kindle", 19)) { char *a[] = { "reboot", 0 }; note("restarting the Kindle"); run(a, 0, 0); }
+    else if (sscanf(q, "GET /grab/%d", &k) == 1 && k > 0) {
+        char name[200]; snprintf(name, sizeof name, BASE "/lock-d%d.png", k);
+        if (!grab_screen(name, 1072, 1448)) strcpy(body, "no");
+    } else if (!strncmp(q, "GET /midnight/", 14)) { if (q[14] == '0') put_file(BASE "/no-midnight", "1\n", 2); else unlink(BASE "/no-midnight"); }
+    else if (!strncmp(q, "GET /forget/reading", 19)) unlink(BASE "/reading.txt");
+    else if (!strncmp(q, "GET /forget/opened", 18)) unlink(BASE "/opened.txt");
+    else if (!strncmp(q, "GET /count/", 11)) { if (q[11] == '0') put_file(BASE "/no-count", "1\n", 2); else unlink(BASE "/no-count"); }
+    else if (!strncmp(q, "GET /awake/", 11)) keep_awake(q[11] == '1');
     else if (!strncmp(q, "GET /trylock", 12)) { const char *pic = lock_file(); if (access(pic, R_OK)) strcpy(body, "no"); else { int k = draw_lock(pic, 1); char t[80]; snprintf(t, sizeof t, "try picture by %d", k); note(t); if (!k) strcpy(body, "no"); } }
     else if (!strncmp(q, "GET /full/", 10)) { if (q[10] == '0') put_file(FULL_OFF, "off\n", 4); else unlink(FULL_OFF); }
     else if (!strncmp(q, "GET /state", 10)) {
         char b[32], l[32], w[40], *f[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }, on[16], *g[] = { "lipc-get-prop", "com.lab126.cmd", "wirelessEnable", 0 }; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
         run(a, b, sizeof b); run(e, l, sizeof l); run(f, w, sizeof w); run(g, on, sizeof on);
+        char fw[80] = "", *z; FILE *vf = fopen("/etc/prettyversion.txt", "r"); if (vf) { if (!fgets(fw, sizeof fw, vf)) fw[0] = 0; fclose(vf); } for (z = fw; *z; z++) if (*z == '"' || *z == '\\' || *z < 32) *z = ' ';
         struct statvfs v; long fr = 0, al = 0; if (!statvfs(ROOT, &v)) { fr = (long)((double)v.f_bavail * v.f_frsize / 1048576); al = (long)((double)v.f_blocks * v.f_frsize / 1048576); }
-        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d,\"wifi\":%d,\"free\":%ld,\"all\":%ld}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1, !strcmp(w, "CONNECTED") ? 2 : atoi(on) > 0, fr, al);
+        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d,\"wifi\":%d,\"free\":%ld,\"all\":%ld,\"firmware\":\"%s\"}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1, !strcmp(w, "CONNECTED") ? 2 : atoi(on) > 0, fr, al, fw);
     } else if (sscanf(q, "GET /note/%150[A-Za-z0-9_.-]", m) == 1) { char t[180]; snprintf(t, sizeof t, "page: %s", m); note(t); }
     else if (!strncmp(q, "GET /books", 10)) file = "";
     else if (!strncmp(q, "GET /settings", 13)) file = BASE "/settings.json";
@@ -431,7 +485,8 @@ int main(void) {
     for (;;) {
         while (waitpid(-1, 0, WNOHANG) > 0) {}
         struct pollfd p = { s, POLLIN, 0 };
-        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : -1);
+        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : awake_until > 0 ? 30000 : -1);
+        if (awake_until > 0 && now() > awake_until) keep_awake(0);
         if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
         else if (armed) watch();
     }

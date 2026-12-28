@@ -26,7 +26,7 @@ static int xreply(unsigned char h[32], unsigned char **data) {
         if (h[0] == 0) return 0;
         if (h[0] != 1) { xevent(h); continue; }
         uint32_t n; memcpy(&n, h + 4, 4);
-        if (n > 1u << 20) return -1;
+        if (n > 1u << 21) return -1;
         *data = malloc(n * 4 + 1); if (!*data) return -1;
         if (!xread(*data, n * 4)) { free(*data); *data = 0; return -1; }
         (*data)[n * 4] = 0; return 1;
@@ -110,4 +110,27 @@ static void shield_down(void) {
     uint32_t r[2] = { 4 | 2 << 16, shield }, f[1] = { 43 | 1 << 16 }; unsigned char a[32], *d;
     if (xsend(r, 8) && xsend(f, 4) && xreply(a, &d) >= 0) free(d);
     close(xs); xs = -1; shield = 0;
+}
+
+/* Copies what is on the screen into a grey picture (PGM). Used when the page cannot hand over its drawing. */
+static int grab_screen(const char *file, int w, int h) {
+    unsigned char a[32], *d; int ok = 0;
+    if (xs >= 0) close(xs);
+    if (!xconnect()) { xs = -1; return 0; }
+    uint32_t r[5] = { 73 | 2 << 8 | 5 << 16, xroot, 0, (uint32_t)w | (uint32_t)h << 16, 0xffffffff }, n;
+    if (xsend(r, 20) && xreply(a, &d) == 1) {
+        memcpy(&n, a + 4, 4); long line = (long)n * 4 / h; int bytes = line / w; char t[220];
+        snprintf(t, sizeof t, "%s.new", file); FILE *f = bytes >= 1 ? fopen(t, "wb") : 0;
+        if (f) {
+            fprintf(f, "P5\n%d %d\n255\n", w, h);
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                unsigned char *p = d + y * line + x * bytes; int v = p[0];
+                if (bytes == 2) { int q = p[0] | p[1] << 8; v = (q >> 5 & 63) * 255 / 63; } else if (bytes >= 3) v = (p[0] + 2 * p[1] + p[2]) / 4;
+                fputc(v, f);
+            }
+            ok = !ferror(f); ok = !fclose(f) && ok; if (ok) ok = !rename(t, file); else unlink(t);
+        }
+        free(d);
+    }
+    close(xs); xs = -1; return ok;
 }
