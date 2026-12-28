@@ -2,7 +2,7 @@
 
 From an ordinary Kindle to BookDay, in four parts. Every download below links to its official source, so you always get the current version.
 
-**Tested on:** Kindle Paperwhite 3 (7th generation), firmware 5.16.1.1.1, December 2026. Other models may need a different jailbreak in part 3.
+**Tested on:** Kindle Paperwhite 3 (7th generation), firmware 5.16.2.1.1, December 2026. Other models may need a different jailbreak in part 3.
 
 ## Before you start
 

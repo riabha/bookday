@@ -47,6 +47,14 @@ pidof bookdayd >/dev/null 2>&1 || "$V/bookdayd"
 sleep 1
 pidof bookdayd >/dev/null 2>&1 || say "the helper did not start"
 
+# The Kindle keeps an app's page in memory. After an update, close the old page so the new one loads.
+if [ "$(cat "$V/shown.txt" 2>/dev/null)" != "$(cat "$B/version.txt")" ]; then
+    for p in $(pidof mesquite); do
+        grep -q "$ID" "/proc/$p/cmdline" 2>/dev/null && kill "$p" && say "closed the old page"
+    done
+    cp "$B/version.txt" "$V/shown.txt"; sleep 2
+fi
+
 for i in 1 2; do
     lipc-set-prop com.lab126.appmgrd start "app://$ID"
     n=0

@@ -147,22 +147,23 @@
   }
   function book(b, i, last) { return '<div class="book' + (last ? " last" : "") + '">' + pic(b, "open:" + b.n) + '<div class="name" data-do="detail:' + b.n + '"><p>' + esc(b.title) + "</p></div></div>"; }
   function turner() { return pages < 2 ? "" : '<div class="right">' + (page > 0 ? btn("page:-1", "Back") : "") + '<span class="s">' + (page + 1) + " of " + pages + "</span>&nbsp;&nbsp;" + (page < pages - 1 ? btn("page:1", "More") : "") + "</div>"; }
+  function bare() { return turner().replace(/^<div class="right">|<\/div>$/g, ""); }
   function clip(list, n) { pages = Math.max(1, Math.ceil(list.length / n)); page = Math.max(0, Math.min(pages - 1, page)); return list.slice(page * n, (page + 1) * n); }
   function goal(r) { return '<p class="s">' + (r.today >= S.goal ? "Goal reached: " + r.today + " minutes today" : "Today " + r.today + " of " + S.goal + " minutes") + (r.streak > 1 ? ", " + r.streak + " days in a row" : "") + '</p><div class="bar"><div style="width:' + Math.min(100, Math.round(r.today / S.goal * 100)) + '%"></div></div>'; }
 
   var P = {};
   P.home = function () {
     var t = local(secs()), w = weather(), b = BOOKS[0], s, i, r = stats();
-    s = '<div class="right"><p class="s">' + (state.battery >= 0 ? state.battery + "%" : "") + '</p></div><p class="a" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (w ? esc(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : esc(S.city)) + '</p><div class="line"></div>';
+    s = '<div class="right"><p class="s">' + (state.battery >= 0 ? state.battery + "%" : "") + '</p></div><p class="a small" id="clock">' + now() + '</p><p class="t">' + DAYS[t.getUTCDay()] + ", " + t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + '</p><p class="s">' + (w ? esc(S.city) + ", " + w.temp + "\u00b0, " + w.sky : S.lat === undefined ? "Choose your city in Settings" : esc(S.city)) + '</p><div class="line"></div>';
     if (!b) { return s + '<p class="t">' + (helper === null ? "Loading your books\u2026" : helper ? "No books found." : "The books did not load. Close BookDay and open it again.") + "</p>"; }
     i = readFor(b.key);
     s += '<div class="card"><div class="big">' + pic(b, "open:" + b.n) + '</div><div class="words"><p class="s">' + (b.opened ? "Continue reading" : "Start reading") + '</p><div class="two"><p class="b">' + esc(b.title) + '</p></div><p class="s">' + (b.opened ? "Opened " + ago(b.opened) + (i ? ", " + minutes(i) + " so far" : "") : "Not opened yet") + '</p><div class="gap"></div>' + btn("open:" + b.n, b.opened ? "Continue" : "Open") + btn("detail:" + b.n, "Details") + '</div></div><div class="gap"></div>' + goal(r) + '<div class="gap"></div>';
-    for (i = 1; i < 5 && i < BOOKS.length; i++) { s += book(BOOKS[i], i, i === 4); }
+    for (i = 1; i < 5 && i < BOOKS.length; i++) { s += '<div class="book' + (i === 4 ? " last" : "") + '">' + pic(BOOKS[i], "open:" + BOOKS[i].n) + "</div>"; }
     return s;
   };
   P.books = function () {
-    var tabs = ["All", "New", "Favourites", "Finished"], s = '<div class="right">' + btn("sort", "Sort: " + S.sort) + '</div><p class="h">Books</p>', i, l = [], b, f = find.toLowerCase();
-    if (find || filter === "Search") { s += '<div><div class="find"><input id="find" type="text" placeholder="Title" value="' + esc(find) + '"></div>&nbsp;&nbsp;' + btn("search", "Find") + btn("clear", "Close") + "</div>"; } else { for (i = 0; i < 4; i++) { s += btn("filter:" + tabs[i], tabs[i], filter === tabs[i]); } s += btn("filter:Search", "Find"); }
+    var tabs = ["All", "New", "Favourites", "Finished"], s = '<div class="right"><span id="turn"></span></div><p class="h">Books</p>', i, l = [], b, f = find.toLowerCase();
+    if (find || filter === "Search") { s += '<div><div class="find"><input id="find" type="text" placeholder="Title" value="' + esc(find) + '"></div>&nbsp;&nbsp;' + btn("search", "Find") + btn("clear", "Close") + "</div>"; } else { s += '<div class="tabs">'; for (i = 0; i < 4; i++) { s += btn("filter:" + tabs[i], tabs[i], filter === tabs[i]); } s += btn("filter:Search", "Find") + btn("sort", S.sort) + "</div>"; }
     s += '<div class="gap"></div>';
     for (i = 0; i < BOOKS.length; i++) {
       b = BOOKS[i];
@@ -173,7 +174,7 @@
     b = l.length; l = clip(l, 8);
     for (i = 0; i < l.length; i++) { s += book(l[i], i, i % 4 === 3) + (i === 3 ? '<div class="clear"></div>' : ""); }
     if (!b) { s += '<p class="t">' + (f ? "No title has \u201c" + esc(find) + "\u201d." : filter === "Favourites" ? "Tap a book\u2019s name, then Add to favourites." : filter === "Finished" ? "Tap a book\u2019s name, then Mark as finished." : "Nothing here yet.") + "</p>"; }
-    return s + '<div class="clear"></div>' + turner() + '<p class="s">' + b + (b === 1 ? " book" : " books") + "</p>";
+    return s.replace('<span id="turn"></span>', pages > 1 ? bare() : '<span class="s">' + b + (b === 1 ? " book" : " books") + "</span>");
   };
   P.detail = function () {
     var b = detail, i = readFor(b.key), n = 0, j;
@@ -196,19 +197,19 @@
     var l, i, s = '<div class="right">' + (QUOTES.length > 5 ? '<span id="turn"></span>' : "") + btn("go:today", "Close") + '</div><p class="h">Highlights</p>', q;
     l = clip(QUOTES, 5);
     for (i = 0; i < l.length; i++) { q = l[i]; s += '<div class="line"></div><p class="t">' + esc(q.text.length > 150 ? q.text.substr(0, 150) + "\u2026" : q.text) + '</p><p class="s one">' + esc(q.title) + "</p>"; }
-    return s.replace('<span id="turn"></span>', turner().replace(/^<div class="right">|<\/div>$/g, ""));
+    return s.replace('<span id="turn"></span>', bare());
   };
   function row(name, about, val) { return '<div class="row"><p class="t" style="line-height:1.2">' + name + '</p><p class="s">' + about + '</p><div class="val">' + val + "</div></div>"; }
   P.settings = function () {
     var name = S.lock === "off" ? "Amazon\u2019s own" : S.lock === "mix" ? "One each day" : "", i;
     for (i = 0; i < Screens.list.length; i++) { if (Screens.list[i].id === S.lock) { name = Screens.list[i].name; } }
-    return '<p class="h">Settings</p>' + row("Lock screen", "What you see when the Kindle sleeps", btn("go:locks", name)) + row("City", "For the weather, sunrise and time", btn("go:city", S.city || "Choose")) + row("Reading goal", "Minutes a day", btn("goal", S.goal + " min")) + row("Clock", "How times are written", btn("h24", S.h24 ? "24-hour" : "12-hour")) + row("Temperature", "Degrees", btn("deg", S.fahrenheit ? "Fahrenheit" : "Celsius")) +
-      (state.light >= 0 ? row("Light", "Screen brightness, 0 to 24", btn("light:-2", "\u2212") + '<span class="t">&nbsp; ' + state.light + " </span>" + btn("light:2", "+")) : "") + row("New version", "You have BookDay " + esc(D.version || ""), btn("update", "Check")) + row("Problem report", "What BookDay did last", btn("go:report", "Open")) + row("Exit", "Go to the Amazon home page", btn("exit", "Exit BookDay"));
+    return '<p class="h">Settings</p>' + row("Lock screen", "What you see when the Kindle sleeps", btn("go:locks", name)) + row("City", "For the weather, sunrise and time", btn("go:city", S.city || "Choose")) + row("New version", "You have BookDay " + esc(D.version || ""), btn("update", "Check")) + row("Exit", "Go to the Amazon home page", btn("exit", "Exit BookDay")) +
+      (state.light >= 0 ? row("Light", "Screen brightness, 0 to 24", btn("light:-2", "\u2212") + '<span class="t">&nbsp; ' + state.light + " </span>" + btn("light:2", "+")) : "") + row("Reading goal", "Minutes a day", btn("goal", S.goal + " min")) + row("Clock", "How times are written", btn("h24", S.h24 ? "24-hour" : "12-hour")) + row("Temperature", "Degrees", btn("deg", S.fahrenheit ? "Fahrenheit" : "Celsius")) + row("Problem report", "What BookDay did last", btn("go:report", "Open"));
   };
   P.locks = function () {
-    var s = '<div class="right">' + btn("go:settings", "Close") + '</div><p class="h">Lock screen</p><div class="gap"></div>', i, l = Screens.list;
+    var s = '<div class="right">' + btn("lock:off", "Amazon\u2019s own", S.lock === "off") + btn("go:settings", "Close") + '</div><p class="h">Lock screen</p><div class="gap"></div>', i, l = Screens.list;
     for (i = 0; i <= l.length; i++) { s += '<div class="face' + (i % 4 === 3 ? " last" : "") + (S.lock === (l[i] ? l[i].id : "mix") ? " on" : "") + '" data-do="lock:' + (l[i] ? l[i].id : "mix") + '"><canvas id="face' + i + '"></canvas><p>' + (l[i] ? l[i].name : "One each day") + "</p></div>" + (i === 3 ? '<div class="clear"></div>' : ""); }
-    return s + '<div class="clear"></div>' + btn("lock:off", "Use Amazon\u2019s own", S.lock === "off");
+    return s;
   };
   P.locks.after = function () {
     var i, l = Screens.list, c = lockInfo(), g, v;
@@ -221,7 +222,7 @@
     return s;
   };
   P.report = function () { return '<div class="right">' + btn("go:settings", "Close") + '</div><p class="h">Problem report</p><p class="s">Send a photo of this page if something goes wrong.</p><div class="line"></div><div class="report" id="report"><p>Loading\u2026</p></div>'; };
-  P.report.after = function () { tell("report", function (t) { var l = (t || "Nothing yet").replace(/\s+$/, "").split("\n").slice(-22), i, s = "<p>Page " + window.innerWidth + " by " + window.innerHeight + "</p>"; for (i = 0; i < l.length; i++) { s += "<p>" + esc(l[i].substr(0, 110)) + "</p>"; } if (el("report")) { el("report").innerHTML = s; } }); };
+  P.report.after = function () { tell("report", function (t) { var l = (t || "Nothing yet").replace(/\s+$/, "").split("\n").slice(-18), i, s = "<p>Page " + window.innerWidth + " by " + window.innerHeight + "</p>"; for (i = 0; i < l.length; i++) { s += "<p>" + esc(l[i].substr(0, 110)) + "</p>"; } if (el("report")) { el("report").innerHTML = s; } }); };
 
   var TABS = [["home", "Home"], ["books", "Books"], ["today", "Today"], ["settings", "Settings"]], UNDER = { detail: "books", quotes: "today", locks: "settings", city: "settings", report: "settings" };
   function icon(i) {
