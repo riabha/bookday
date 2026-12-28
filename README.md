@@ -20,9 +20,16 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 - **Full screen:** Amazon's bar is hidden in BookDay, and can be turned back on
 - **Settings:** Wi-Fi, display and light, lock screen, dashboard, home page, reading, date, time and city, battery and storage, privacy, system and updates, help
 
-## Installing
+## Start here
 
-[Step-by-step guide](docs/INSTALL.md), from an ordinary Kindle to BookDay.
+**New Kindle?** Follow the [step-by-step guide](docs/INSTALL.md): it takes an ordinary Kindle to BookDay in four parts, with every download linked to its official source.
+
+**Already have BookDay?** Update over Wi-Fi: **Settings, System and updates, New version, Check**.
+
+## Requirements
+
+- A **jailbroken** Kindle. BookDay runs on top of the jailbreak and cannot work without it. The install guide links to the official [WinterBreak](https://github.com/KindleModding/WinterBreak) jailbreak and the [KindleModding Hotfix](https://github.com/KindleModding/Hotfix).
+- Tested on a **Kindle Paperwhite 3 (7th generation), firmware 5.16.2.1.1**. Other models of the same screen size (1072 x 1448) may work; other sizes are untested.
 
 ## Good to know
 
@@ -48,3 +55,19 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 ## Privacy
 
 Your city, reading time and other settings stay on the Kindle. Your city's position is sent to Open-Meteo to get the weather, and nothing else is sent.
+
+## Credits
+
+BookDay is by Riaz Bhanbhro and is **not** connected to Amazon. It stands on the work of others, each under its own licence:
+
+- [WinterBreak](https://github.com/KindleModding/WinterBreak) and [Mesquito](https://github.com/KindleModding/Mesquito), the jailbreak BookDay runs on
+- [KindleModding](https://kindlemodding.org/), for the guides, the Hotfix and the package manager
+- [Kindle-Filler-Disk](https://github.com/bastianmarin/Kindle-Filler-Disk), used while jailbreaking
+- [FBInk](https://github.com/NiLuJe/FBInk) (GPL-3.0-or-later), which draws the lock screen; see [docs/licenses/GPL-3.0.txt](docs/licenses/GPL-3.0.txt)
+- [KindleForge](https://github.com/KindleTweaks/KindleForge) and the [Penguins Kindle Wiki](https://github.com/penguins184/Penguins-Kindle-Wiki), which show how such apps work
+- [Open-Meteo](https://open-meteo.com/) for the weather and city search
+- [Gelasio](https://github.com/SorkinType/Gelasio) (SIL Open Font License), the font BookDay Serif is made from
+
+## Licence
+
+BookDay's own code is under the [MIT licence](LICENSE).
