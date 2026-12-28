@@ -63,6 +63,8 @@ static void run(char *const av[], char *out, int n) {
 static void start(const char *uri) { char *a[] = { "lipc-set-prop", "com.lab126.appmgrd", "start", (char *)uri, 0 }; run(a, 0, 0); }
 static void active(char *o, int n) { char *a[] = { "lipc-get-prop", "com.lab126.appmgrd", "activeApp", 0 }; run(a, o, n); }
 
+#include "fullscreen.h"
+
 /* Starts one of BookDay's own scripts and does not wait for it. */
 static void script(const char *name) {
     char line[300]; /* run a copy, because an update replaces the script itself */
@@ -320,10 +322,18 @@ static void answer(int c) {
     } else if (!strncmp(q, "GET /light/", 11) && q[11] >= '0' && q[11] <= '9') {
         int v = atoi(q + 11); char t[12]; snprintf(t, sizeof t, "%d", v > 24 ? 24 : v);
         char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "flIntensity", t, 0 }; run(a, 0, 0);
-    } else if (!strncmp(q, "GET /state", 10)) {
-        char b[32], l[32]; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
-        run(a, b, sizeof b); run(e, l, sizeof l);
-        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1);
+    } else if (!strncmp(q, "GET /wifi/", 10) && (q[10] == '0' || q[10] == '1')) {
+        char t[2] = { q[10], 0 }, *a[] = { "lipc-set-prop", "-i", "com.lab126.cmd", "wirelessEnable", t, 0 }; run(a, 0, 0);
+    } else if (!strncmp(q, "GET /sleep", 10)) {
+        char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "powerButton", "1", 0 }; run(a, 0, 0);
+    } else if (!strncmp(q, "GET /clean", 10)) {
+        char *a[] = { "/var/local/bookday/fbink", "-q", "-f", "-s", 0 }; run(a, 0, 0);
+    } else if (!strncmp(q, "GET /kindle-settings", 20)) start("app://com.lab126.booklet.settings");
+    else if (!strncmp(q, "GET /full/", 10)) { if (q[10] == '0') put_file(FULL_OFF, "off\n", 4); else unlink(FULL_OFF); }
+    else if (!strncmp(q, "GET /state", 10)) {
+        char b[32], l[32], w[40], *f[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }, on[16], *g[] = { "lipc-get-prop", "com.lab126.cmd", "wirelessEnable", 0 }; char *a[] = { "lipc-get-prop", "com.lab126.powerd", "battLevel", 0 }, *e[] = { "lipc-get-prop", "com.lab126.powerd", "flIntensity", 0 };
+        run(a, b, sizeof b); run(e, l, sizeof l); run(f, w, sizeof w); run(g, on, sizeof on);
+        snprintf(body, sizeof body, "{\"battery\":%d,\"time\":%ld,\"light\":%d,\"wifi\":%d}", b[0] ? atoi(b) : -1, (long)time(0), l[0] ? atoi(l) : -1, !strcmp(w, "CONNECTED") ? 2 : atoi(on) > 0);
     } else if (sscanf(q, "GET /note/%150[A-Za-z0-9_.-]", m) == 1) { char t[180]; snprintf(t, sizeof t, "page: %s", m); note(t); }
     else if (!strncmp(q, "GET /books", 10)) file = "";
     else if (!strncmp(q, "GET /settings", 13)) file = BASE "/settings.json";
@@ -361,6 +371,8 @@ int main(void) {
     if (locked == MAP_FAILED) return 1;
     *locked = 0;
     if (fork() == 0) { close(s); lock_loop(); _exit(0); }
+    pid_t fs = fork();
+    if (fs == 0) { close(s); full_loop(); _exit(0); }
     note("helper started");
     for (;;) {
         while (waitpid(-1, 0, WNOHANG) > 0) {}

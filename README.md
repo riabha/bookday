@@ -6,7 +6,7 @@
 
 BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer, and BookDay comes back when you close them. It is new, so expect small problems.
 
-![Home, Books, Today, Highlights, Settings and Lock screen](design/screens.png)
+![Home, drop-down menu, Books, Today, Settings and Lock screen](design/screens.png)
 
 ## What it does
 
@@ -14,7 +14,9 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 - **Books:** everything in your Kindle library, with search, sorting, favourites and finished books
 - **Today:** weather, reading time, a daily goal, days in a row and a line from your own highlights
 - **Lock screens:** Calendar, Today, Weather week, Highlight, My reading, Mountains, Moon, or a different one each day
-- **Settings:** any city, 12-hour or 24-hour clock, Celsius or Fahrenheit, screen light, updates over Wi-Fi, exit
+- **Drop-down menu:** tap or swipe down at the top for light, Wi-Fi, sleep, clean screen, search, lock screen, Kindle settings and exit
+- **Full screen:** Amazon's bar is hidden in BookDay, and can be turned back on
+- **Settings:** any city, 12-hour or 24-hour clock, Celsius or Fahrenheit, updates over Wi-Fi, exit
 
 ## Installing
 
@@ -31,6 +33,7 @@ BookDay runs directly on the Kindle. Your books open in the Kindle's own viewer,
 
 - `kindle/app` is the page, plain HTML and JavaScript, shown by the Kindle's own web view.
 - `native-src/bookdayd.c` is a small helper that only listens on the Kindle itself. Build it with `native-src/build.sh`.
+- `native-src/fullscreen.h` hides Amazon's bar by changing BookDay's own window title. The idea comes from [this KPomo report](https://github.com/crizmo/KPomo/issues/3).
 - None of Amazon's files are replaced.
 - `make-release.sh` builds the downloads in `release`.
 
