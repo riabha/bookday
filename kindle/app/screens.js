@@ -229,19 +229,55 @@ var Screens = (function () {
     g.fillStyle = "#fff"; g.fillRect(0, 0, canvas.width, canvas.height); g.scale(s, s); get(id, c).draw(g, c);
   }
   // The wide picture at the top of Home. Always light, so the clock is easy to read.
+  // The picture at the top of Home. Each kind of weather has its own, by day and by night.
+  // All tones come from this one table, so every picture stays equally easy to see.
+  var TONES = {
+    day: { sky: "#dedede", far: "#a8a8a8", mid: "#7c7c7c", near: "#4e4e4e", cloud: "#ffffff", edge: "#6a6a6a", mark: "#333333" },
+    grey: { sky: "#d2d2d2", far: "#9c9c9c", mid: "#727272", near: "#484848", cloud: "#f4f4f4", edge: "#555555", mark: "#2c2c2c" },
+    night: { sky: "#cccccc", far: "#8e8e8e", mid: "#646464", near: "#3a3a3a", cloud: "#f0f0f0", edge: "#4c4c4c", mark: "#2c2c2c" }
+  };
+  function kind(sky) {
+    return /thunder|storm/i.test(sky) ? "thunder" : /snow|sleet|ice/i.test(sky) ? "snow" : /drizzle/i.test(sky) ? "drizzle" : /rain|shower/i.test(sky) ? "rain" : /fog|mist|haze|dust/i.test(sky) ? "fog" : /part|mostly|mainly|few/i.test(sky) ? "part" : /cloud|overcast/i.test(sky) ? "cloudy" : "clear";
+  }
   function banner(canvas, c, part) {
-    var g = canvas.getContext("2d"), h = Math.round(W * part), t = c.hh + c.mm / 60, day = t >= 6 && t < 18, f = day ? (t - 6) / 12 : ((t + 6) % 24) / 12, i, k, x, y, sky = c.wx ? c.wx.sky : "", tone = day ? ["#d6d6d6", "#bdbdbd", "#9c9c9c"] : ["#c4c4c4", "#a6a6a6", "#7f7f7f"];
-    canvas.width = W; canvas.height = h;
-    g.fillStyle = day ? "#f3f3f3" : "#e2e2e2"; g.fillRect(0, 0, W, h);
-    x = 640 + f * 330; y = h * 0.66 - Math.sin(f * Math.PI) * h * 0.38;
-    if (day) { disc(g, x, y, 74, "#e6e6e6"); disc(g, x, y, 50, "#fff"); } else { for (i = 0; i < 26; i++) { disc(g, 420 + (i * 197) % 640, 18 + (i * 83) % (h * 0.5), i % 4 ? 2 : 4, "#fff"); } disc(g, x, y, 48, "#fff"); disc(g, x + 20, y - 12, 42, "#e2e2e2"); }
-    if (/cloud|Rain|rain|Shower|shower|Drizzle|Cloudy|Thunder|Fog/i.test(sky)) { for (k = 0; k < 2; k++) { x = 690 + k * 215; y = h * (0.3 + k * 0.13); g.fillStyle = "#fff"; disc(g, x, y, 34, "#fff"); disc(g, x + 42, y - 16, 44, "#fff"); disc(g, x + 90, y, 32, "#fff"); g.fillRect(x, y, 90, 33); if (/Rain|Shower|shower|Drizzle|Thunder/.test(sky)) { g.strokeStyle = "#9a9a9a"; g.lineWidth = 4; for (i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x + i * 28, y + 50); g.lineTo(x - 10 + i * 28, y + 78); g.stroke(); } } } }
+    var g = canvas.getContext("2d"), h = Math.round(W * part), t = c.hh + c.mm / 60, day = t >= 6 && t < 18, f = day ? (t - 6) / 12 : ((t + 6) % 24) / 12, i, k, x, y, a, w = kind(c.wx ? c.wx.sky : ""), o = !day ? TONES.night : w === "clear" || w === "part" ? TONES.day : TONES.grey, list;
+    canvas.width = W; canvas.height = h; g.lineCap = "round"; g.lineJoin = "round";
+    g.fillStyle = o.sky; g.fillRect(0, 0, W, h);
+    function line(x1, y1, x2, y2, wide) { g.lineWidth = wide; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+    // A cloud with a dark edge: the same shape twice, the lower one a little larger.
+    function cloud(x, y, z) {
+      function shape(e, col) { disc(g, x, y, 34 * z + e, col); disc(g, x + 44 * z, y - 20 * z, 46 * z + e, col); disc(g, x + 96 * z, y - 2 * z, 36 * z + e, col); g.fillStyle = col; g.fillRect(x, y - e, 96 * z, 34 * z + e * 2); }
+      shape(5, o.edge); shape(0, o.cloud);
+    }
+    x = 660 + f * 300; y = h * 0.6 - Math.sin(f * Math.PI) * h * 0.24;
+    if (w === "clear" || w === "part" || w === "fog") {
+      if (day) {
+        if (w !== "fog") { g.strokeStyle = o.edge; for (i = 0; i < 12; i++) { a = i * Math.PI / 6; line(x + 66 * Math.cos(a), y + 66 * Math.sin(a), x + 84 * Math.cos(a), y + 84 * Math.sin(a), 6); } }
+        disc(g, x, y, 51, o.edge); disc(g, x, y, 45, "#fff");
+      } else {
+        for (i = 0; i < 22; i++) { disc(g, 560 + (i * 197) % 490, 74 + (i * 83) % (h * 0.42), i % 4 ? 3 : 5, "#fff"); }
+        disc(g, x, y, 51, o.edge); disc(g, x, y, 45, "#fff"); disc(g, x - 14, y - 10, 8, "#dcdcdc"); disc(g, x + 14, y + 12, 11, "#dcdcdc");
+      }
+    }
+    list = w === "part" ? [[x - 20, y + 34, 0.9]] : w === "clear" || w === "fog" ? [] : [[640, h * 0.4, 0.95], [860, h * 0.36, 1.15]];
+    for (k = 0; k < list.length; k++) {
+      x = list[k][0]; y = list[k][1]; a = list[k][2]; g.strokeStyle = o.mark; g.fillStyle = o.mark;
+      for (i = 0; i < 4; i++) {
+        var px = x + (4 + i * 29) * a, py = y + (56 + (i % 2) * 14) * a;
+        if (w === "rain") { line(px, py, px - 13, py + 34, 6); }
+        if (w === "drizzle") { line(px, py, px - 5, py + 12, 5); }
+        if (w === "snow") { line(px - 9, py + 8, px + 9, py + 8, 4); line(px - 5, py, px + 5, py + 16, 4); line(px + 5, py, px - 5, py + 16, 4); }
+      }
+      if (w === "thunder") { g.fillStyle = o.mark; g.beginPath(); g.moveTo(x + 58 * a, y + 24 * a); g.lineTo(x + 26 * a, y + 72 * a); g.lineTo(x + 48 * a, y + 72 * a); g.lineTo(x + 36 * a, y + 110 * a); g.lineTo(x + 78 * a, y + 58 * a); g.lineTo(x + 55 * a, y + 58 * a); g.closePath(); g.fill(); line(x + 2, y + 56 * a, x - 11, y + 90 * a, 6); line(x + 100 * a, y + 56 * a, x + 88 * a, y + 90 * a, 6); }
+      cloud(x, y, a);
+    }
     for (k = 0; k < 3; k++) {
-      g.fillStyle = tone[k]; g.beginPath(); g.moveTo(0, h);
+      g.fillStyle = [o.far, o.mid, o.near][k]; g.beginPath(); g.moveTo(0, h);
       for (x = 0; x <= W; x += 8) { g.lineTo(x, h * (0.84 + k * 0.055) - h * (0.13 - k * 0.03) * (0.5 * Math.sin(x / (170 - k * 30) + k * 2.2 + 3.6) + 0.3 * Math.sin(x / 67 + k) + 0.6 * x / W - 0.3)); }
       g.lineTo(W, h); g.closePath(); g.fill();
     }
-    if (day) { g.strokeStyle = "#777"; g.lineWidth = 3; for (i = 0; i < 3; i++) { x = 520 + i * 52; y = h * 0.34 + (i % 2) * 22; g.beginPath(); g.moveTo(x - 15, y - 7); g.quadraticCurveTo(x - 6, y - 12, x, y); g.quadraticCurveTo(x + 6, y - 12, x + 15, y - 7); g.stroke(); } }
+    if (w === "fog") { for (i = 0; i < 5; i++) { g.strokeStyle = i % 2 ? "#ffffff" : o.edge; y = h * (0.42 + i * 0.09); line(620 + (i % 3) * 50, y, 940 + (i * 37) % 90, y, 8); } }
+    if (day && (w === "clear" || w === "part")) { g.strokeStyle = o.mark; for (i = 0; i < 3; i++) { x = 520 + i * 48; y = h * 0.34 + (i % 2) * 22; g.lineWidth = 4; g.beginPath(); g.moveTo(x - 15, y - 7); g.quadraticCurveTo(x - 6, y - 12, x, y); g.quadraticCurveTo(x + 6, y - 12, x + 15, y - 7); g.stroke(); } }
   }
   return { banner: banner, list: list, clocks: clocks, boards: clocks.concat(list), places: places, draw: draw };
 }());

@@ -141,7 +141,7 @@ var STYLE = [
   '#scene canvas { width: 100u; display: block; }',
   '.hero { height: 27u; }',
   '.tall .hero { height: 30u; }',
-  '.hero .s { color: #222; }',
+  '.hero .s { color: #000; font-weight: bold; }',
   '.line { border-top-color: #bbb; }',
   '.btn { border: 0; background: #e8e8e8; padding: 1.15u 2.5u; -webkit-border-radius: 3u; border-radius: 3u; }',
   '.btn.on { background: #1a1a1a; color: #fff; }',
