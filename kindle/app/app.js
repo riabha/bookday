@@ -23,6 +23,14 @@
     setTimeout(function () { end(null); }, wait);
   }
   function tell(what, done, data) { ask(HELPER + what + (data === undefined ? "?" + ms() : ""), 15000, done, data); }
+  // The internet goes through the helper. If this page asks while Wi-Fi is still coming back, the Kindle opens its Wi-Fi list.
+  function net(url, wait, done) {
+    ask(HELPER + "fetch", wait + 8000, function (t) {
+      var bad = t === null || t === "offline" || t === "no";
+      done(bad ? null : t, { status: t === "offline" ? "offline" : bad ? "none" : 200 });
+    }, url);
+  }
+  function quiet() { try { K.net.setWirelessPrompt("never"); } catch (e) {} } // no Wi-Fi questions on top of BookDay
   function note(t) { tell("note/" + t.replace(/[^A-Za-z0-9_.-]/g, "_").substr(0, 150)); }
   function save() { if (loaded) { tell("save", null, JSON.stringify(S)); } }
 
@@ -102,12 +110,14 @@
   // ---- Weather ----
   var SKY = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog", 80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Thunderstorm", 96: "Thunderstorm", 99: "Thunderstorm" };
   function sky(c) { return SKY[c] || (c < 60 ? "Drizzle" : c < 70 ? "Rain" : c < 80 ? "Snow" : "Snow showers"); }
+  var later = 0; // tries again a minute later when Wi-Fi was not ready
   function loadWeather(done) {
     if (S.lat === undefined) { return; }
-    ask("https://api.open-meteo.com/v1/forecast?latitude=" + S.lat + "&longitude=" + S.lon + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=7&timezone=auto" + (S.fahrenheit ? "&temperature_unit=fahrenheit" : ""), 25000, function (t, x) {
+    net("https://api.open-meteo.com/v1/forecast?latitude=" + S.lat + "&longitude=" + S.lon + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&forecast_days=7&timezone=auto" + (S.fahrenheit ? "&temperature_unit=fahrenheit" : ""), 25000, function (t, x) {
       var w = null, d, i, old = S.zone, at;
       try { w = JSON.parse(t); } catch (e) { w = null; }
-      if (!w || !w.current || !w.daily) { note("weather_failed_" + x.status); if (done) { done(false); } return; }
+      if (!w || !w.current || !w.daily) { if (x.status === "offline") { if (!done && !later) { later = setTimeout(function () { later = 0; if (!S.wx || secs() - S.wx.at > 3600) { loadWeather(); } }, 60000); } } else { note("weather_failed_" + x.status); }
+        if (done) { done(false); } return; }
       S.zone = w.utc_offset_seconds / 3600;
       function hour(s) { s = s.substr(11).split(":"); return clockText(+s[0], +s[1]); }
       d = w.daily; at = { at: secs(), temp: Math.round(w.current.temperature_2m), sky: sky(w.current.weather_code), days: [] };
@@ -168,7 +178,7 @@
   // Tomorrow and the day after, so the date stays right if BookDay is not opened. One at a time, while nobody taps.
   function ahead(n) { setTimeout(function () { if (S.lock === "off" || n > 2) { return; } if (ms() - lastTap < 15000) { ahead(n); return; } sendLock(S.lock, n, function (ok) { if (ok) { ahead(n + 1); } }); }, 15000); }
   // Draws again when the day, the weather or a list changed, once nobody has tapped for a while.
-  function lockLater() { setTimeout(function () { if (S.lock === "off" || preview || lockState() === lockKey) { return; } if (ms() - lastTap < 12000) { lockLater(); return; } makeLock(); }, 6000); }
+  function lockLater() { setTimeout(function () { if (S.lock === "off" || preview || lockState() === lockKey) { return; } if (ms() - lastTap < 12000) { lockLater(); return; } makeLock(); }, 20000); }
 
   // A full page picture over everything: the lock screen before saving, or the dashboard.
   var preview = null, picked = "";
@@ -483,7 +493,7 @@
   }
   function quietCheck() {
     if (!S.autoCheck || S.checked === dayNumber(secs())) { return; }
-    ask("https://raw.githubusercontent.com/riabha/bookday/main/release/native.txt?" + ms(), 20000, function (t) {
+    net("https://raw.githubusercontent.com/riabha/bookday/main/release/native.txt?" + ms(), 20000, function (t) {
       var v = /^(\d+\.\d+\.\d+) /.exec(t || "");
       if (!v) { return; }
       S.checked = dayNumber(secs()); save();
@@ -495,7 +505,7 @@
     var v = el("city").value.replace(/^\s+|\s+$/g, "");
     if (!v) { return; }
     el("city").blur(); cities = null; cityNote = "Searching\u2026"; show();
-    ask("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=" + encodeURIComponent(v), 25000, function (t) {
+    net("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=" + encodeURIComponent(v), 25000, function (t) {
       try { cities = JSON.parse(t).results || []; cityNote = cities.length ? "Tap your city" : "No city found with that name."; } catch (e) { cities = null; cityNote = "The search did not work. Is Wi-Fi on?"; }
       if (view === "city") { show(); }
     });
@@ -635,6 +645,7 @@ lock: function (v) { S.lock = v; lockKey = ""; save(); if (v === "off") { tell("
   var started = false;
   // Runs when BookDay opens, and again each time it comes back.
   function shown() {
+    quiet();
     chrome(); size(); drop(false); closeOverlay(); wait(null); opening = 0;
     if (!started) { return; }
     if (view === "detail") { view = S.start || "home"; nav(); }

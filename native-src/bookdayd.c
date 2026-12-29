@@ -40,6 +40,8 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 
 /* Every part says now and then that it is alive. The guard restarts a part that stops or gets stuck. */
 static double *beat; static int me; /* 0 the part that answers the page, 1 the lock part */
+#define CAME beat[2] /* when BookDay was last brought back */
+#define WOKE beat[3] /* when the Kindle last woke up */
 static void alive(void) { if (beat) beat[me] = now(); }
 static long zone_now(void);
 static void note(const char *s) {
@@ -87,6 +89,36 @@ static void start(const char *uri) { char *a[] = { "lipc-set-prop", "com.lab126.
 static void active(char *o, int n) { char *a[] = { "lipc-get-prop", "com.lab126.appmgrd", "activeApp", 0 }; run(a, o, n); }
 
 #include "fullscreen.h"
+
+/* Is BookDay's page still in memory? The Kindle may close it to save room. */
+static int page_alive(void) {
+    DIR *d = opendir("/proc"); struct dirent *e; int yes = 0;
+    while (d && !yes && (e = readdir(d))) {
+        char n[300], b[200]; int f, k;
+        if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+        snprintf(n, sizeof n, "/proc/%s/cmdline", e->d_name);
+        if ((f = open(n, O_RDONLY)) < 0) continue;
+        k = read(f, b, sizeof b - 1); close(f); if (k <= 0) continue;
+        for (int i = 0; i < k; i++) if (!b[i]) b[i] = ' ';
+        b[k] = 0; yes = strstr(b, "mesquite") && strstr(b, "com.bookday.app");
+    }
+    if (d) closedir(d);
+    return yes;
+}
+static long free_mb(void) {
+    char l[120]; long k, sum = 0; FILE *f = fopen("/proc/meminfo", "r");
+    while (f && fgets(l, sizeof l, f)) if (sscanf(l, "MemFree: %ld", &k) == 1 || sscanf(l, "Buffers: %ld", &k) == 1 || sscanf(l, "Cached: %ld", &k) == 1) sum += k;
+    if (f) fclose(f);
+    return sum / 1024;
+}
+/* The one place that brings BookDay back by itself. Asking the Kindle twice in a row makes it show
+   "The selected application could not be started", so a second request soon after is left out. */
+static void come_back(const char *why) {
+    char m[300];
+    if (CAME > 0 && now() - CAME < 25) { snprintf(m, sizeof m, "%s, BookDay is already on its way", why); note(m); return; }
+    CAME = now(); snprintf(m, sizeof m, "%s, opening BookDay (page %s, %ld MB free)", why, page_alive() ? "in memory" : "was closed", free_mb()); note(m);
+    start(APP);
+}
 
 /* Starts one of BookDay's own scripts and does not wait for it. */
 static void script(const char *name) {
@@ -312,10 +344,11 @@ static int draw_lock(const char *from, int flash) {
 }
 
 static char drawn[300]; static double again;
+static double home_at; /* when to go to BookDay after waking somewhere else */
 static void asleep(const char *why) {
     char m[400]; const char *pic = lock_file();
     if (*locked) return;
-    *locked = 1;
+    *locked = 1; home_at = 0;
     if (access(pic, R_OK)) { note("locked, Amazon's own picture"); return; }
     usleep(100000); shield_up(SW, SH, 0xffffff); usleep(500000); snprintf(drawn, sizeof drawn, "%s", pic);
     int k = draw_lock(pic, 1);
@@ -337,17 +370,28 @@ static void new_day(void) {
 static void awake(void) {
     char a[128];
     if (!*locked) return;
-    *locked = 0; active(a, sizeof a);
+    *locked = 0; WOKE = now(); active(a, sizeof a);
     /* An open book stays open. From anywhere else the Kindle wakes in BookDay. */
     if (access(BASE "/no-wake-home", F_OK) && a[0] && !strstr(a, "reader")) {
-        locked[1]++; /* the page sees this and turns to Home; the cover stays until it has */
-        if (!strstr(a, "bookday")) { /* ask twice, because just after waking the answer can be wrong */
-            char m[200]; usleep(1200000); active(a, sizeof a);
-            if (a[0] && !strstr(a, "reader") && !strstr(a, "bookday")) { snprintf(m, sizeof m, "woke in %s, going to BookDay", a); note(m); start(APP); }
-        }
-        for (int i = 0; i < 32 && locked[2] != locked[1]; i++) usleep(50000);
+        if (strstr(a, "bookday")) {
+            locked[1]++; /* the page sees this and turns to Home; the cover stays until it has */
+            for (int i = 0; i < 32 && locked[2] != locked[1]; i++) usleep(50000);
+        } else home_at = now() + 4; /* not at once: just after waking the Kindle is too busy to open an app */
     }
-    again = 0; shield_down(); note("unlocked");
+    char m[240]; again = 0; shield_down(); snprintf(m, sizeof m, "unlocked, Kindle shows %s", a); note(m);
+}
+static void go_home_now(void) {
+    char a[128], b[128], m[200]; home_at = 0;
+    if (*locked) return;
+    active(a, sizeof a); usleep(700000); active(b, sizeof b);
+    if (*locked || !b[0] || strcmp(a, b) || strstr(b, "reader") || strstr(b, "bookday")) return;
+    locked[1]++; snprintf(m, sizeof m, "woke in %s", b); come_back(m);
+}
+/* Seconds until the lock part has something to do. */
+static double until(void) { double w = 30; if (again && again - now() < w) w = again - now(); if (home_at && home_at - now() < w) w = home_at - now(); return w; }
+static void due(void) {
+    if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
+    if (home_at && now() >= home_at) go_home_now();
 }
 
 /* Waits for the Kindle to lock and unlock. */
@@ -364,10 +408,10 @@ static void lock_loop(void) {
                 alive();
                 char *e = memchr(b, '\n', have);
                 if (!e && have < (int)sizeof b - 1) {
-                    struct pollfd p = { fd, POLLIN, 0 }; double w = again ? again - now() : 30;
+                    struct pollfd p = { fd, POLLIN, 0 }; double w = until();
                     int k = poll(&p, 1, w > 0 ? (int)(w * 1000) + 1 : 0);
                     if (k > 0) { int g = read(fd, b + have, sizeof b - 1 - have); if (g <= 0) break; have += g; continue; }
-                    if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
+                    if ((again && now() >= again) || (home_at && now() >= home_at)) due();
                     else if (!*locked && access(lock_file(), R_OK) == 0) ready(lock_file());
                     continue;
                 }
@@ -388,7 +432,7 @@ static void lock_loop(void) {
             char w[64], *g[] = { "lipc-get-prop", "com.lab126.powerd", "state", 0 };
             run(g, w, sizeof w);
             if (strcasestr(w, "screensaver") || strcasestr(w, "suspend")) asleep(w); else awake();
-            sleep(2); if (again && now() >= again) { again = 0; if (*locked) draw_lock(drawn, 0); }
+            sleep(2); due();
         }
     }
 }
@@ -433,9 +477,12 @@ static void watch(void) {
     if (strstr(a, "reader")) {
         if (!seen) { seen = 1; snprintf(m, sizeof m, "book open after %.1f s", now() - armed_at); note(m); }
     } else if (seen) {
+        /* While the Kindle sleeps or has just woken, its answer can be wrong for a moment. */
+        if (*locked || !a[0]) return;
+        if (WOKE > 0 && now() - WOKE < 12) { char b[128]; sleep(2); active(b, sizeof b); if (*locked || !b[0] || strstr(b, "reader")) return; snprintf(a, sizeof a, "%s", b); }
         armed = 0; save_reading();
-        snprintf(m, sizeof m, "book closed, Kindle showed %s, returning to BookDay", a); note(m);
-        if (!strstr(a, "bookday") && access(BASE "/no-return", F_OK)) start(APP);
+        snprintf(m, sizeof m, "book closed, Kindle showed %s", a);
+        if (!strstr(a, "bookday") && access(BASE "/no-return", F_OK)) come_back(m); else note(m);
     } else if (now() - armed_at > 40) { armed = 0; snprintf(m, sizeof m, "book did not open, showing %s", a); note(m); }
 }
 
@@ -465,6 +512,23 @@ static size_t unbase64(char *s) {
         if (bits >= 8) { bits -= 8; s[n++] = v >> bits & 255; }
     }
     return n;
+}
+
+/* Gets something from the internet for the page. If the page asks by itself while Wi-Fi is still
+   coming back, the Kindle opens its list of Wi-Fi networks. Only BookDay's own addresses are allowed. */
+static int fetch(const char *url, char *to, int room) {
+    static const char *mine[] = { "https://api.open-meteo.com/", "https://geocoding-api.open-meteo.com/", "https://raw.githubusercontent.com/riabha/bookday/" };
+    char w[40], *g[] = { "lipc-get-prop", "com.lab126.wifid", "cmState", 0 }; int ok = 0;
+    for (int i = 0; i < 3; i++) if (!strncmp(url, mine[i], strlen(mine[i]))) ok = 1;
+    for (const char *c = url; *c; c++) if (*c <= ' ' || *c > '~') ok = 0;
+    if (!ok) return 0;
+    patience = 3; run(g, w, sizeof w);
+    if (strcmp(w, "CONNECTED")) return -1;
+    snprintf(to, room, "/tmp/bookday-net-%d", (int)getpid());
+    char *a[] = { "curl", "-fsSL", "--connect-timeout", "8", "--max-time", "20", "-o", to, (char *)url, 0 };
+    patience = 22; int k = run(a, 0, 0);
+    if (k) { char m[80]; unlink(to); snprintf(m, sizeof m, "internet request ended with %d", k); note(m); return 0; }
+    return 1;
 }
 
 /* What the page sends to be kept: its settings, or a finished lock picture. */
@@ -504,7 +568,7 @@ static void keep_awake(int on) {
 }
 
 static void answer(int c) {
-    static char q[8192]; char body[512] = "ok", r[900], m[160]; int n = 0, k, num = 0, go_home = 0; const char *job = 0, *file = 0, *h;
+    static char q[8192]; char body[512] = "ok", r[900], m[160]; char got_file[64] = ""; int n = 0, k, num = 0, go_home = 0; const char *job = 0, *file = 0, *h;
     struct timeval tv = { 3, 0 }; setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv); setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     q[0] = 0; char *end = 0;
     while (n < (int)sizeof q - 1 && !end && (k = read(c, q + n, sizeof q - 1 - n)) > 0) { n += k; q[n] = 0; end = strstr(q, "\r\n\r\n"); }
@@ -516,6 +580,7 @@ static void answer(int c) {
     /* Questions for the Kindle itself can be slow. Each gets a process of its own, so books and pages never wait for them. */
     static const char *slow[] = { "state", "light/", "wifi/", "sync", "sleep?", "clean", "app/", "trylock", "grab/" }; int apart = 0;
     for (unsigned i = 0; i < sizeof slow / sizeof *slow; i++) if (!strncmp(q, "GET /", 5) && !strncmp(q + 5, slow[i], strlen(slow[i]))) apart = 1;
+    if (!strncmp(q, "POST /fetch ", 12)) apart = 1;
     if (apart) {
         pid_t kid = fork();
         if (kid > 0) { close(c); return; }
@@ -531,10 +596,11 @@ static void answer(int c) {
             memcpy(d, end, got);
             while (got < want && (k = read(c, d + got, want - got)) > 0) got += k;
             d[got] = 0;
-            ok = got == want && keep(q, d, got);
+            if (!strncmp(q, "POST /fetch ", 12)) { ok = got == want && apart ? fetch(d, got_file, sizeof got_file) : 0; if (ok > 0) file = got_file; }
+            else ok = got == want && keep(q, d, got);
             free(d);
         }
-        strcpy(body, ok ? "ok" : "no");
+        strcpy(body, ok < 0 ? "offline" : ok ? "ok" : "no");
     } else if (sscanf(q, "GET /open/%d", &num) == 1) { if (num < 1) strcpy(body, "no"); }
     else if (!strncmp(q, "GET /home", 9)) go_home = 1;
     else if (!strncmp(q, "GET /update", 11)) job = "update.sh";
@@ -596,7 +662,9 @@ static void answer(int c) {
         FILE *o = fdopen(c, "w"); if (!o) { close(c); return; }
         fprintf(o, "HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n\r\n");
         if (file[0]) send_file(o, file, 400000); else send_books(o);
-        fclose(o); return;
+        fclose(o); if (got_file[0]) unlink(got_file);
+        if (apart) _exit(0);
+        return;
     }
     snprintf(r, sizeof r, "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: %d\r\n\r\n%s", (int)strlen(body), body);
     if (write(c, r, strlen(r)) < 0) {}
@@ -609,13 +677,15 @@ static void answer(int c) {
 
 static void serve(int s) {
     { char *a[] = { "lipc-set-prop", "-i", "com.lab126.powerd", "preventScreenSaver", "0", 0 }; run(a, 0, 0); } /* an older BookDay may have left it on */
+    double looked = 0; /* the page asks every second, so looking at the book has a clock of its own */
     for (;;) {
         alive(); while (waitpid(-1, 0, WNOHANG) > 0) {}
+        double left = armed ? looked + (seen ? 2 : 0.5) - now() : 30;
         struct pollfd p = { s, POLLIN, 0 };
-        int k = poll(&p, 1, armed ? (seen ? 2000 : 500) : 30000);
+        int k = poll(&p, 1, left > 0 ? (int)(left * 1000) + 1 : 0);
         if (awake_until > 0 && now() > awake_until) awake_until = 0;
         if (k > 0) { int c = accept(s, 0, 0); if (c >= 0) answer(c); }
-        else if (armed) watch();
+        if (armed && now() - looked >= (seen ? 2 : 0.5)) { watch(); looked = now(); }
     }
 }
 
@@ -634,7 +704,7 @@ int main(void) {
     locked = mmap(0, 3 * sizeof(int), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (locked == MAP_FAILED) return 1;
     *locked = 0;
-    beat = mmap(0, 2 * sizeof(double), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    beat = mmap(0, 4 * sizeof(double), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (beat == MAP_FAILED) return 1;
     note("helper started");
     static const char *name[] = { "answering", "lock", "full screen" }; pid_t part[3] = { 0, 0, 0 }, gone; double last[3] = { 0, 0, 0 };
